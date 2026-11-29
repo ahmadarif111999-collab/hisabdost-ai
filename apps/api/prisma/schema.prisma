@@ -178,6 +178,7 @@ model Business {
   periodCloseLogs      PeriodCloseLog[]
   referenceSequences   BusinessReferenceSequence[]
   readableReferences   BusinessReference[]
+  postingOperations    PostingOperation[]
 }
 
 model BusinessMember {
@@ -649,4 +650,18 @@ model BusinessReference {
   @@unique([businessId, entityType, entityId])
   @@unique([businessId, referenceNo])
   @@index([businessId, entityType, referenceDate])
+}
+
+// Durable, client- and actor-scoped posting retry receipt. Written in the
+// same database transaction as the posted financial records.
+model PostingOperation {
+  businessId String
+  userId String
+  operationId String
+  fingerprint String
+  response Json?
+  createdAt DateTime @default(now())
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([businessId, userId, operationId])
 }

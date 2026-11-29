@@ -233,3 +233,39 @@ export function downloadBase64File(
 
   URL.revokeObjectURL(url);
 }
+
+// A posting attempt is identified by a random operation ID, not by transaction
+// amount. Pending keys survive a reload in this tab; a successful response
+// clears the key so an intentionally identical later transaction is allowed.
+const pendingPostingKeys = new Map<string, string>();
+
+export async function postAccounting<T>(
+  path: string,
+  payload: Record<string, unknown>,
+  operationId?: string,
+): Promise<T> {
+  const serialized = JSON.stringify(payload);
+  // No raw transaction data or token is stored in sessionStorage.
+  const bytes = new TextEncoder().encode(JSON.stringify([getToken(), path, serialized]));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const fingerprint = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  const storageKey = 'hisabdost-posting:' + fingerprint;
+  let key = operationId || pendingPostingKeys.get(storageKey);
+  if (!key) {
+    try { key = sessionStorage.getItem(storageKey) || undefined; } catch { /* storage disabled */ }
+  }
+  key ||= crypto.randomUUID();
+  if (!operationId) {
+    pendingPostingKeys.set(storageKey, key);
+    try { sessionStorage.setItem(storageKey, key); } catch { /* storage disabled */ }
+  }
+  const result = await api<T>(path, {
+    method: 'POST',
+    body: JSON.stringify({ ...payload, operationId: key }),
+  });
+  if (!operationId) {
+    pendingPostingKeys.delete(storageKey);
+    try { sessionStorage.removeItem(storageKey); } catch { /* storage disabled */ }
+  }
+  return result;
+}

@@ -5,6 +5,7 @@ import {
   FormEvent,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { AppShell } from '@/components/AppShell';
@@ -16,6 +17,7 @@ import {
 } from '@/components/Card';
 import {
   api,
+  postAccounting,
   getBusinessId,
 } from '@/lib/api';
 
@@ -134,6 +136,7 @@ export default function TransactionsPage() {
     busy,
     setBusy,
   ] = useState(false);
+  const posting = useRef(false);
 
   const [
     recordedWithoutDocument,
@@ -257,7 +260,7 @@ export default function TransactionsPage() {
   ) {
     event.preventDefault();
 
-    if (busy) {
+    if (posting.current || busy) {
       return;
     }
 
@@ -286,6 +289,7 @@ export default function TransactionsPage() {
       return;
     }
 
+    posting.current = true;
     setBusy(true);
     setMessage('');
     setReferenceNo('');
@@ -360,14 +364,8 @@ export default function TransactionsPage() {
 
     try {
       const result =
-        await api<TransactionResult>(
-          `/accounting/businesses/${businessId}/${path}`,
-          {
-            method: 'POST',
-            body: JSON.stringify(
-              body,
-            ),
-          },
+        await postAccounting<TransactionResult>(
+          `/accounting/businesses/${businessId}/${path}`, body,
         );
 
       const createdReference =
@@ -457,10 +455,11 @@ export default function TransactionsPage() {
       setError(
         submitError instanceof
           Error
-          ? submitError.message
-          : 'Could not record the transaction.',
+          ? `${submitError.message} If the outcome is uncertain, retry the same details or check the register before changing them.`
+          : 'Could not record the transaction. Retry unchanged details if the outcome is uncertain.',
       );
     } finally {
+      posting.current = false;
       setBusy(false);
     }
   }
