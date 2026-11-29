@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { executePosting, journalAmounts } from '../src/common/accounting-posting.util';
+import { AccountingService } from '../src/modules/accounting/accounting.service';
+import { InvoicesService } from '../src/modules/invoices/invoices.service';
+import { ReferenceNumbersService } from '../src/modules/reference-numbers/reference-numbers.service';
+import { BusinessesService } from '../src/modules/businesses/businesses.service';
+import { PeriodsService } from '../src/modules/periods/periods.service';
+
+async function main() {
+  const url = new URL(process.env.DATABASE_URL || 'postgresql://invalid/invalid');
+  if (process.env.CI !== 'true' || url.hostname !== 'localhost' || url.port !== '5432' || url.pathname !== '/pakbooks' || url.username !== 'pakbooks') {
+    throw new Error('This test runs only against the isolated CI PostgreSQL service.');
+  }
+  const prisma = new PrismaService();
+  await prisma.$connect();
+  try {
+    const org = await prisma.organization.create({ data: { name: `Posting CI ${randomUUID()}` } });
+    const b = await prisma.business.create({ data: { name: 'Test client A', organizationId: org.id } });
+    const other = await prisma.business.create({ data: { name: 'Test client B', organizationId: org.id } });
+    const user = await prisma.user.create({ data: { name: 'CI Accountant', email: `${randomUUID()}@example.invalid`, passwordHash: 'not-a-login' } });
+    const now = new Date();
+    const period = await prisma.accountingPeriod.create({ data: {
+      businessId: b.id, label: 'Test period', startDate: new Date(now.getTime() - 86400000), endDate: new Date(now.getTime() + 86400000),
+    } });
+    const businesses = { getAccessibleBusiness: async (_user: string, businessId: string) => {
+      assert.equal(businessId, b.id);
+      return b;
+    } } as unknown as BusinessesService;
+    const periods = { ensurePostingAllowed: async () => period } as unknown as PeriodsService;
+    const refs = new ReferenceNumbersService(prisma);
+    const accounting = new AccountingService(prisma, businesses, periods, refs);
+    const invoices = new InvoicesService(prisma, businesses, periods, refs);
+    const account = async (code: string, name: string, type: 'ASSET' | 'LIABILITY' | 'INCOME' | 'EXPENSE', businessId = b.id) =>
+      prisma.account.create({ data: { code, name, type, businessId } });
+    const cash = await account('1000', 'Cash', 'ASSET');
+    const ar = await account('1100', 'Receivables', 'ASSET');
+    await account('2000', 'Payables', 'LIABILITY');
+    const sales = await account('4000', 'Sales', 'INCOME');
+    await account('5000', 'Purchases', 'EXPENSE');
+    const rent = await account('5600', 'Rent', 'EXPENSE');
+    const foreign = await account('1000', 'Foreign cash', 'ASSET', other.id);
+    const foreignCustomer = await prisma.customer.create({ data: { businessId: other.id, name: 'Foreign customer' } });
+    const foreignVendor = await prisma.vendor.create({ data: { businessId: other.id, name: 'Foreign vendor' } });
+    const foreignDoc = await prisma.document.create({ data: { businessId: other.id, fileUrl: 'ci-only', originalFilename: 'ci.pdf' } });
+    const count = () => prisma.journalEntry.count({ where: { businessId: b.id } });
+    const dto = { amount: 100, category: 'Rent', accountCode: rent.code, paymentMethod: 'cash' as const, operationId: randomUUID() };
+    const [one, two] = await Promise.all([
+      accounting.createExpense(user.id, b.id, dto),
+      accounting.createExpense(user.id, b.id, dto),
+    ]);
+    assert.equal(one.expense.id, two.expense.id);
+    assert.equal(one.entry.id, two.entry.id);
+    assert.equal(one.expense.expenseNo, two.expense.expenseNo);
+    assert.equal(await count(), 1);
+    assert.equal(await prisma.expense.count({ where: { businessId: b.id } }), 1);
+    await assert.rejects(accounting.createExpense(user.id, b.id, { ...dto, amount: 101 }));
+    await accounting.createExpense(user.id, b.id, { ...dto, operationId: randomUUID() });
+    assert.equal(await count(), 2);
+    const invDto = { customerName: 'Test customer', items: [{ description: 'Service', quantity: 1, unitPrice: 150 }], operationId: randomUUID() };
+    const [i1, i2] = await Promise.all([invoices.create(user.id, b.id, invDto), invoices.create(user.id, b.id, invDto)]);
+    assert.equal(i1.id, i2.id);
+    assert.equal(await prisma.invoice.count({ where: { businessId: b.id } }), 1);
+    assert.equal(await count(), 3);
+    const receipt = await accounting.receivePayment(user.id, b.id, { amount: 25, paymentMethod: 'cash', operationId: randomUUID() });
+    const payment = await accounting.paySupplier(user.id, b.id, { amount: 25, paymentMethod: 'cash', operationId: randomUUID() });
+    assert.match(receipt.payment.paymentNo, /^REC-/);
+    assert.match(payment.payment.paymentNo, /^PAY-/);
+    await accounting.createPurchase(user.id, b.id, { amount: 25, paymentMethod: 'cash', operationId: randomUUID() });
+    await accounting.createSale(user.id, b.id, { amount: 25, paymentMethod: 'cash', operationId: randomUUID() });
+    await accounting.createJournalEntry(user.id, b.id, { narration: 'CI journal', operationId: randomUUID(), lines: [
+      { accountId: cash.id, debit: 10, credit: 0 }, { accountId: sales.id, debit: 0, credit: 10 },
+    ] });
+    const before = await count();
+    await assert.rejects(accounting.receivePayment(user.id, b.id, { amount: 10, paymentMethod: 'cash', partyId: foreignCustomer.id }));
+    await assert.rejects(accounting.paySupplier(user.id, b.id, { amount: 10, paymentMethod: 'cash', partyId: foreignVendor.id }));
+    await assert.rejects(accounting.createExpense(user.id, b.id, { ...dto, operationId: randomUUID(), documentId: foreignDoc.id }));
+    await assert.rejects(accounting.createJournalEntry(user.id, b.id, { narration: 'Foreign', lines: [
+      { accountId: foreign.id, debit: 10, credit: 0 }, { accountId: sales.id, debit: 0, credit: 10 },
+    ] }));
+    assert.throws(() => journalAmounts([{ debit: 0, credit: 0 }, { debit: 0, credit: 0 }]));
+    assert.throws(() => journalAmounts([{ debit: -10, credit: 0 }, { debit: 0, credit: -10 }]));
+    assert.throws(() => journalAmounts([{ debit: 10, credit: 0 }, { debit: 0, credit: 9 }]));
+    assert.throws(() => journalAmounts([{ debit: 10, credit: 10 }, { debit: 0, credit: 0 }]));
+    await prisma.account.update({ where: { id: ar.id }, data: { isActive: false } });
+    await assert.rejects(invoices.create(user.id, b.id, { ...invDto, operationId: randomUUID() }));
+    assert.equal(await prisma.invoice.count({ where: { businessId: b.id } }), 1);
+    const failKey = randomUUID();
+    await assert.rejects(executePosting(prisma, b.id, user.id, 'rollback-test', { operationId: failKey }, async () => period, async tx => {
+      await tx.journalEntry.create({ data: { businessId: b.id, accountingPeriodId: period.id, entryDate: now, sourceType: 'test', narration: 'must roll back' } });
+      throw new Error('forced failure');
+    }));
+    assert.equal(await prisma.postingOperation.count({ where: { businessId: b.id, operationId: failKey } }), 0);
+    assert.equal(await count(), before);
+    await prisma.accountingPeriod.update({ where: { id: period.id }, data: { status: 'FINAL_CLOSED' } });
+    await assert.rejects(accounting.createExpense(user.id, b.id, { ...dto, operationId: randomUUID() }));
+    // A completed same-key request replays even after the period closes.
+    assert.equal((await accounting.createExpense(user.id, b.id, dto)).entry.id, one.entry.id);
+    assert.equal(await count(), before);
+    console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
+  } finally { await prisma.$disconnect(); }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Account, AccountType } from '@prisma/client';
+import { Account, AccountType, Prisma } from '@prisma/client';
+import { executePosting, journalAmounts, newPostingReference, positiveAmount } from '../../common/accounting-posting.util';
+import { ReferenceNumbersService } from '../reference-numbers/reference-numbers.service';
 import { endOfMonth, formatISO, startOfMonth } from 'date-fns';
 import { BusinessesService } from '../businesses/businesses.service';
 import { PeriodsService } from '../periods/periods.service';
@@ -21,6 +23,7 @@ export class AccountingService {
     private readonly prisma: PrismaService,
     private readonly businesses: BusinessesService,
     private readonly periods: PeriodsService,
+    private readonly references: ReferenceNumbersService,
   ) {}
 
   async accounts(userId: string, businessId: string) {
@@ -108,456 +111,519 @@ export class AccountingService {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
-    const period = await this.periods.ensurePostingAllowed(userId, businessId, entryDate);
+    positiveAmount(dto.amount);
+    return executePosting(this.prisma, businessId, userId, 'sale', dto,
+      () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
+      async (tx, period) => {
 
-    const accounts = await this.getAccountsMap(businessId);
-    const paymentMethod = dto.paymentMethod || 'cash';
+        const accounts = await this.getAccountsMap(businessId, tx);
+        const paymentMethod = dto.paymentMethod || 'cash';
 
-    const debitAccount =
-      paymentMethod === 'credit' ? accounts['1100'] : this.paymentAccount(accounts, paymentMethod);
+        const debitAccount =
+          paymentMethod === 'credit' ? accounts['1100'] : this.paymentAccount(accounts, paymentMethod);
 
-    const salesAccount = dto.accountCode ? accounts[dto.accountCode] : accounts['4000'];
+        const salesAccount = dto.accountCode ? accounts[dto.accountCode] : accounts['4000'];
 
-    if (!debitAccount || !salesAccount) {
-      throw new BadRequestException('Default accounts missing');
-    }
+        if (!debitAccount || !salesAccount || debitAccount.type !== 'ASSET') {
+          throw new BadRequestException('Default accounts missing');
+        }
 
-    if (salesAccount.type !== 'INCOME') {
-      throw new BadRequestException('Sale account must be an income account');
-    }
+        if (salesAccount.type !== 'INCOME') {
+          throw new BadRequestException('Sale account must be an income account');
+        }
 
-    const customer = dto.customerName
-      ? await this.findOrCreateCustomer(businessId, dto.customerName)
-      : null;
+        const customer = dto.customerName
+          ? await this.findOrCreateCustomer(businessId, dto.customerName, tx)
+          : null;
 
-    const entry = await this.prisma.journalEntry.create({
-      data: {
-        businessId,
-        accountingPeriodId: period.id,
-        entryDate,
-        sourceType: 'sale',
-        narration: dto.description || `Sale recorded via ${paymentMethod}`,
-        createdById: userId,
-        lines: {
-          create: [
-            {
-              accountId: debitAccount.id,
-              debit: dto.amount,
-              credit: 0,
-              partyType: customer ? 'customer' : undefined,
-              partyId: customer?.id,
-              description: dto.description,
+        const entry = await tx.journalEntry.create({
+          data: {
+            businessId,
+            accountingPeriodId: period.id,
+            entryDate,
+            sourceType: 'sale',
+            narration: dto.description || `Sale recorded via ${paymentMethod}`,
+            createdById: userId,
+            lines: {
+              create: [
+                {
+                  accountId: debitAccount.id,
+                  debit: dto.amount,
+                  credit: 0,
+                  partyType: customer ? 'customer' : undefined,
+                  partyId: customer?.id,
+                  description: dto.description,
+                },
+                {
+                  accountId: salesAccount.id,
+                  debit: 0,
+                  credit: dto.amount,
+                  description: dto.description,
+                },
+              ],
             },
-            {
-              accountId: salesAccount.id,
-              debit: 0,
-              credit: dto.amount,
-              description: dto.description,
-            },
-          ],
-        },
-      },
-      include: {
-        accountingPeriod: true,
-        lines: {
-          include: {
-            account: true,
           },
-        },
-      },
-    });
+          include: {
+            accountingPeriod: true,
+            lines: {
+              include: {
+                account: true,
+              },
+            },
+          },
+        });
 
-    return {
-      message: `Sale recorded in ${period.label}`,
-      entry,
-    };
+        const entryNo = await newPostingReference(tx, this.references, businessId, 'journal', entry.id, entryDate);
+        return {
+          message: `Sale recorded in ${period.label}`,
+          entry: { ...entry, entryNo, displayNumber: entryNo, referenceNo: entryNo },
+        };
+      },
+    );
   }
 
   async createPurchase(userId: string, businessId: string, dto: CreatePurchaseDto) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
-    const period = await this.periods.ensurePostingAllowed(userId, businessId, entryDate);
+    positiveAmount(dto.amount);
+    return executePosting(this.prisma, businessId, userId, 'purchase', dto,
+      () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
+      async (tx, period) => {
 
-    const accounts = await this.getAccountsMap(businessId);
-    const paymentMethod = dto.paymentMethod || 'cash';
+        const accounts = await this.getAccountsMap(businessId, tx);
+        const paymentMethod = dto.paymentMethod || 'cash';
 
-    const creditAccount =
-      paymentMethod === 'payable' ? accounts['2000'] : this.paymentAccount(accounts, paymentMethod);
+        const creditAccount =
+          paymentMethod === 'payable' ? accounts['2000'] : this.paymentAccount(accounts, paymentMethod);
 
-    const purchaseAccount = dto.accountCode ? accounts[dto.accountCode] : accounts['5000'];
+        const purchaseAccount = dto.accountCode ? accounts[dto.accountCode] : accounts['5000'];
 
-    if (!creditAccount || !purchaseAccount) {
-      throw new BadRequestException('Default accounts missing');
-    }
+        if (!creditAccount || !purchaseAccount || creditAccount.type !== (paymentMethod === 'payable' ? 'LIABILITY' : 'ASSET')) {
+          throw new BadRequestException('Default accounts missing');
+        }
 
-    if (purchaseAccount.type !== 'EXPENSE' && purchaseAccount.type !== 'ASSET') {
-      throw new BadRequestException('Purchase account must be expense or asset');
-    }
+        if (purchaseAccount.type !== 'EXPENSE' && purchaseAccount.type !== 'ASSET') {
+          throw new BadRequestException('Purchase account must be expense or asset');
+        }
 
-    const vendor = dto.vendorName ? await this.findOrCreateVendor(businessId, dto.vendorName) : null;
+        const vendor = dto.vendorName ? await this.findOrCreateVendor(businessId, dto.vendorName, tx) : null;
 
-    const purchase = await this.prisma.expense.create({
-      data: {
-        businessId,
-        vendorId: vendor?.id,
-        kind: 'purchase',
-        expenseDate: entryDate,
-        categoryAccountId: purchaseAccount.id,
-        paymentAccountId: creditAccount.id,
-        amount: dto.amount,
-        description: dto.description || 'Purchase',
-        documentId: dto.documentId,
-      },
-    });
-
-    const entry = await this.prisma.journalEntry.create({
-      data: {
-        businessId,
-        accountingPeriodId: period.id,
-        entryDate,
-        sourceType: 'purchase',
-        sourceId: purchase.id,
-        narration: dto.description || `Purchase recorded via ${paymentMethod}`,
-        createdById: userId,
-        lines: {
-          create: [
-            {
-              accountId: purchaseAccount.id,
-              debit: dto.amount,
-              credit: 0,
-              partyType: vendor ? 'vendor' : undefined,
-              partyId: vendor?.id,
-              description: dto.description,
-            },
-            {
-              accountId: creditAccount.id,
-              debit: 0,
-              credit: dto.amount,
-              partyType: vendor ? 'vendor' : undefined,
-              partyId: vendor?.id,
-              description: dto.description,
-            },
-          ],
-        },
-      },
-      include: {
-        accountingPeriod: true,
-        lines: {
-          include: {
-            account: true,
+        if (dto.documentId) {
+          const documents = await tx.$queryRaw<Array<{ linkedEntityId: string | null }>>`
+            SELECT "linkedEntityId" FROM "Document"
+            WHERE "id" = ${dto.documentId} AND "businessId" = ${businessId} FOR UPDATE
+          `;
+          if (documents.length !== 1) throw new BadRequestException('Supporting document does not belong to this client.');
+          const previous = await tx.expense.findFirst({ where: { businessId, documentId: dto.documentId } });
+          if (documents[0].linkedEntityId || previous) throw new BadRequestException('Supporting document already belongs to a posted transaction.');
+        }
+        const purchase = await tx.expense.create({
+          data: {
+            businessId,
+            vendorId: vendor?.id,
+            kind: 'purchase',
+            expenseDate: entryDate,
+            categoryAccountId: purchaseAccount.id,
+            paymentAccountId: creditAccount.id,
+            amount: dto.amount,
+            description: dto.description || 'Purchase',
+            documentId: dto.documentId,
           },
-        },
-      },
-    });
+        });
 
-    return {
-      message: `Purchase recorded in ${period.label}`,
-      purchase,
-      entry,
-    };
+        const entry = await tx.journalEntry.create({
+          data: {
+            businessId,
+            accountingPeriodId: period.id,
+            entryDate,
+            sourceType: 'purchase',
+            sourceId: purchase.id,
+            narration: dto.description || `Purchase recorded via ${paymentMethod}`,
+            createdById: userId,
+            lines: {
+              create: [
+                {
+                  accountId: purchaseAccount.id,
+                  debit: dto.amount,
+                  credit: 0,
+                  partyType: vendor ? 'vendor' : undefined,
+                  partyId: vendor?.id,
+                  description: dto.description,
+                },
+                {
+                  accountId: creditAccount.id,
+                  debit: 0,
+                  credit: dto.amount,
+                  partyType: vendor ? 'vendor' : undefined,
+                  partyId: vendor?.id,
+                  description: dto.description,
+                },
+              ],
+            },
+          },
+          include: {
+            accountingPeriod: true,
+            lines: {
+              include: {
+                account: true,
+              },
+            },
+          },
+        });
+
+        const entryNo = await newPostingReference(tx, this.references, businessId, 'journal', entry.id, entryDate);
+        const sourceNo = await newPostingReference(tx, this.references, businessId, 'purchase', purchase.id, entryDate);
+        if (dto.documentId) {
+          await tx.document.update({ where: { id: dto.documentId }, data: { linkedEntityType: 'purchase', linkedEntityId: purchase.id } });
+        }
+        return {
+          message: `Purchase recorded in ${period.label}`,
+          purchase: { ...purchase, purchaseNo: sourceNo, referenceNo: sourceNo, displayNumber: sourceNo },
+          entry: { ...entry, entryNo, displayNumber: entryNo, referenceNo: entryNo },
+        };
+      },
+    );
   }
 
   async createExpense(userId: string, businessId: string, dto: CreateExpenseDto) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
-    const period = await this.periods.ensurePostingAllowed(userId, businessId, entryDate);
+    positiveAmount(dto.amount);
+    return executePosting(this.prisma, businessId, userId, 'expense', dto,
+      () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
+      async (tx, period) => {
 
-    const accounts = await this.getAccountsMap(businessId);
-    const paymentMethod = dto.paymentMethod || 'cash';
+        const accounts = await this.getAccountsMap(businessId, tx);
+        const paymentMethod = dto.paymentMethod || 'cash';
 
-    const creditAccount =
-      paymentMethod === 'payable' ? accounts['2000'] : this.paymentAccount(accounts, paymentMethod);
+        const creditAccount =
+          paymentMethod === 'payable' ? accounts['2000'] : this.paymentAccount(accounts, paymentMethod);
 
-    const expenseAccount = dto.accountCode
-      ? accounts[dto.accountCode]
-      : this.findExpenseAccount(accounts, dto.category || dto.description || 'office');
+        const expenseAccount = dto.accountCode
+          ? accounts[dto.accountCode]
+          : this.findExpenseAccount(accounts, dto.category || dto.description || 'office');
 
-    if (!creditAccount || !expenseAccount) {
-      throw new BadRequestException('Default accounts missing');
-    }
+        if (!creditAccount || !expenseAccount || creditAccount.type !== (paymentMethod === 'payable' ? 'LIABILITY' : 'ASSET')) {
+          throw new BadRequestException('Default accounts missing');
+        }
 
-    if (expenseAccount.type !== 'EXPENSE') {
-      throw new BadRequestException('Expense account must be an expense account');
-    }
+        if (expenseAccount.type !== 'EXPENSE') {
+          throw new BadRequestException('Expense account must be an expense account');
+        }
 
-    const vendor = dto.vendorName ? await this.findOrCreateVendor(businessId, dto.vendorName) : null;
+        const vendor = dto.vendorName ? await this.findOrCreateVendor(businessId, dto.vendorName, tx) : null;
 
-    const expense = await this.prisma.expense.create({
-      data: {
-        businessId,
-        vendorId: vendor?.id,
-        kind: 'expense',
-        expenseDate: entryDate,
-        categoryAccountId: expenseAccount.id,
-        paymentAccountId: creditAccount.id,
-        amount: dto.amount,
-        description: dto.description || dto.category,
-        documentId: dto.documentId,
-      },
-    });
-
-    const entry = await this.prisma.journalEntry.create({
-      data: {
-        businessId,
-        accountingPeriodId: period.id,
-        entryDate,
-        sourceType: 'expense',
-        sourceId: expense.id,
-        narration: dto.description || `${expenseAccount.name} recorded via ${paymentMethod}`,
-        createdById: userId,
-        lines: {
-          create: [
-            {
-              accountId: expenseAccount.id,
-              debit: dto.amount,
-              credit: 0,
-              partyType: vendor ? 'vendor' : undefined,
-              partyId: vendor?.id,
-              description: dto.description,
-            },
-            {
-              accountId: creditAccount.id,
-              debit: 0,
-              credit: dto.amount,
-              partyType: vendor ? 'vendor' : undefined,
-              partyId: vendor?.id,
-              description: dto.description,
-            },
-          ],
-        },
-      },
-      include: {
-        accountingPeriod: true,
-        lines: {
-          include: {
-            account: true,
+        if (dto.documentId) {
+          const documents = await tx.$queryRaw<Array<{ linkedEntityId: string | null }>>`
+            SELECT "linkedEntityId" FROM "Document"
+            WHERE "id" = ${dto.documentId} AND "businessId" = ${businessId} FOR UPDATE
+          `;
+          if (documents.length !== 1) throw new BadRequestException('Supporting document does not belong to this client.');
+          const previous = await tx.expense.findFirst({ where: { businessId, documentId: dto.documentId } });
+          if (documents[0].linkedEntityId || previous) throw new BadRequestException('Supporting document already belongs to a posted transaction.');
+        }
+        const expense = await tx.expense.create({
+          data: {
+            businessId,
+            vendorId: vendor?.id,
+            kind: 'expense',
+            expenseDate: entryDate,
+            categoryAccountId: expenseAccount.id,
+            paymentAccountId: creditAccount.id,
+            amount: dto.amount,
+            description: dto.description || dto.category,
+            documentId: dto.documentId,
           },
-        },
-      },
-    });
+        });
 
-    return {
-      message: `Expense recorded in ${period.label}`,
-      expense,
-      entry,
-    };
+        const entry = await tx.journalEntry.create({
+          data: {
+            businessId,
+            accountingPeriodId: period.id,
+            entryDate,
+            sourceType: 'expense',
+            sourceId: expense.id,
+            narration: dto.description || `${expenseAccount.name} recorded via ${paymentMethod}`,
+            createdById: userId,
+            lines: {
+              create: [
+                {
+                  accountId: expenseAccount.id,
+                  debit: dto.amount,
+                  credit: 0,
+                  partyType: vendor ? 'vendor' : undefined,
+                  partyId: vendor?.id,
+                  description: dto.description,
+                },
+                {
+                  accountId: creditAccount.id,
+                  debit: 0,
+                  credit: dto.amount,
+                  partyType: vendor ? 'vendor' : undefined,
+                  partyId: vendor?.id,
+                  description: dto.description,
+                },
+              ],
+            },
+          },
+          include: {
+            accountingPeriod: true,
+            lines: {
+              include: {
+                account: true,
+              },
+            },
+          },
+        });
+
+        const entryNo = await newPostingReference(tx, this.references, businessId, 'journal', entry.id, entryDate);
+        const sourceNo = await newPostingReference(tx, this.references, businessId, 'expense', expense.id, entryDate);
+        if (dto.documentId) {
+          await tx.document.update({ where: { id: dto.documentId }, data: { linkedEntityType: 'expense', linkedEntityId: expense.id } });
+        }
+        return {
+          message: `Expense recorded in ${period.label}`,
+          expense: { ...expense, expenseNo: sourceNo, referenceNo: sourceNo, displayNumber: sourceNo },
+          entry: { ...entry, entryNo, displayNumber: entryNo, referenceNo: entryNo },
+        };
+      },
+    );
   }
 
   async receivePayment(userId: string, businessId: string, dto: CreatePaymentDto) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
-    const period = await this.periods.ensurePostingAllowed(userId, businessId, entryDate);
+    positiveAmount(dto.amount);
+    return executePosting(this.prisma, businessId, userId, 'receipt', dto,
+      () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
+      async (tx, period) => {
 
-    const accounts = await this.getAccountsMap(businessId);
-    const debitAccount = this.paymentAccount(accounts, dto.paymentMethod);
-    const receivableAccount = accounts['1100'];
+        const accounts = await this.getAccountsMap(businessId, tx);
+        const debitAccount = this.paymentAccount(accounts, dto.paymentMethod);
+        const receivableAccount = accounts['1100'];
 
-    if (!debitAccount || !receivableAccount) {
-      throw new BadRequestException('Default accounts missing');
-    }
+        if (!debitAccount || !receivableAccount || debitAccount.type !== 'ASSET' || receivableAccount.type !== 'ASSET') {
+          throw new BadRequestException('Default accounts missing');
+        }
 
-    const customer = dto.partyId
-      ? null
-      : dto.partyName
-        ? await this.findOrCreateCustomer(businessId, dto.partyName)
-        : null;
+        if (dto.partyId && !(await tx.customer.findFirst({ where: { id: dto.partyId, businessId } }))) {
+          throw new BadRequestException('Selected customer does not belong to this client.');
+        }
+        const customer = dto.partyId
+          ? null
+          : dto.partyName
+            ? await this.findOrCreateCustomer(businessId, dto.partyName, tx)
+            : null;
 
-    const payment = await this.prisma.payment.create({
-      data: {
-        businessId,
-        direction: 'received',
-        partyType: 'customer',
-        partyId: dto.partyId || customer?.id,
-        amount: dto.amount,
-        paymentMethod: dto.paymentMethod,
-        paymentAccountId: debitAccount.id,
-        paymentDate: entryDate,
-        notes: dto.notes,
-      },
-    });
-
-    const entry = await this.prisma.journalEntry.create({
-      data: {
-        businessId,
-        accountingPeriodId: period.id,
-        entryDate,
-        sourceType: 'customer_payment',
-        sourceId: payment.id,
-        narration: dto.notes || 'Customer payment received',
-        createdById: userId,
-        lines: {
-          create: [
-            {
-              accountId: debitAccount.id,
-              debit: dto.amount,
-              credit: 0,
-              partyType: 'customer',
-              partyId: dto.partyId || customer?.id,
-            },
-            {
-              accountId: receivableAccount.id,
-              debit: 0,
-              credit: dto.amount,
-              partyType: 'customer',
-              partyId: dto.partyId || customer?.id,
-            },
-          ],
-        },
-      },
-      include: {
-        accountingPeriod: true,
-        lines: {
-          include: {
-            account: true,
+        const payment = await tx.payment.create({
+          data: {
+            businessId,
+            direction: 'received',
+            partyType: 'customer',
+            partyId: dto.partyId || customer?.id,
+            amount: dto.amount,
+            paymentMethod: dto.paymentMethod,
+            paymentAccountId: debitAccount.id,
+            paymentDate: entryDate,
+            notes: dto.notes,
           },
-        },
-      },
-    });
+        });
 
-    return {
-      message: `Customer payment recorded in ${period.label}`,
-      payment,
-      entry,
-    };
+        const entry = await tx.journalEntry.create({
+          data: {
+            businessId,
+            accountingPeriodId: period.id,
+            entryDate,
+            sourceType: 'customer_payment',
+            sourceId: payment.id,
+            narration: dto.notes || 'Customer payment received',
+            createdById: userId,
+            lines: {
+              create: [
+                {
+                  accountId: debitAccount.id,
+                  debit: dto.amount,
+                  credit: 0,
+                  partyType: 'customer',
+                  partyId: dto.partyId || customer?.id,
+                },
+                {
+                  accountId: receivableAccount.id,
+                  debit: 0,
+                  credit: dto.amount,
+                  partyType: 'customer',
+                  partyId: dto.partyId || customer?.id,
+                },
+              ],
+            },
+          },
+          include: {
+            accountingPeriod: true,
+            lines: {
+              include: {
+                account: true,
+              },
+            },
+          },
+        });
+
+        const entryNo = await newPostingReference(tx, this.references, businessId, 'journal', entry.id, entryDate);
+        const sourceNo = await newPostingReference(tx, this.references, businessId, 'receipt', payment.id, entryDate);
+        return {
+          message: `Customer payment recorded in ${period.label}`,
+          payment: { ...payment, paymentNo: sourceNo, referenceNo: sourceNo, displayNumber: sourceNo },
+          entry: { ...entry, entryNo, displayNumber: entryNo, referenceNo: entryNo },
+        };
+      },
+    );
   }
 
   async paySupplier(userId: string, businessId: string, dto: CreatePaymentDto) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
-    const period = await this.periods.ensurePostingAllowed(userId, businessId, entryDate);
+    positiveAmount(dto.amount);
+    return executePosting(this.prisma, businessId, userId, 'payment', dto,
+      () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
+      async (tx, period) => {
 
-    const accounts = await this.getAccountsMap(businessId);
-    const creditAccount = this.paymentAccount(accounts, dto.paymentMethod);
-    const payableAccount = accounts['2000'];
+        const accounts = await this.getAccountsMap(businessId, tx);
+        const creditAccount = this.paymentAccount(accounts, dto.paymentMethod);
+        const payableAccount = accounts['2000'];
 
-    if (!creditAccount || !payableAccount) {
-      throw new BadRequestException('Default accounts missing');
-    }
+        if (!creditAccount || !payableAccount || creditAccount.type !== 'ASSET' || payableAccount.type !== 'LIABILITY') {
+          throw new BadRequestException('Default accounts missing');
+        }
 
-    const vendor = dto.partyId
-      ? null
-      : dto.partyName
-        ? await this.findOrCreateVendor(businessId, dto.partyName)
-        : null;
+        if (dto.partyId && !(await tx.vendor.findFirst({ where: { id: dto.partyId, businessId } }))) {
+          throw new BadRequestException('Selected vendor does not belong to this client.');
+        }
+        const vendor = dto.partyId
+          ? null
+          : dto.partyName
+            ? await this.findOrCreateVendor(businessId, dto.partyName, tx)
+            : null;
 
-    const payment = await this.prisma.payment.create({
-      data: {
-        businessId,
-        direction: 'paid',
-        partyType: 'vendor',
-        partyId: dto.partyId || vendor?.id,
-        amount: dto.amount,
-        paymentMethod: dto.paymentMethod,
-        paymentAccountId: creditAccount.id,
-        paymentDate: entryDate,
-        notes: dto.notes,
-      },
-    });
-
-    const entry = await this.prisma.journalEntry.create({
-      data: {
-        businessId,
-        accountingPeriodId: period.id,
-        entryDate,
-        sourceType: 'supplier_payment',
-        sourceId: payment.id,
-        narration: dto.notes || 'Supplier payment made',
-        createdById: userId,
-        lines: {
-          create: [
-            {
-              accountId: payableAccount.id,
-              debit: dto.amount,
-              credit: 0,
-              partyType: 'vendor',
-              partyId: dto.partyId || vendor?.id,
-            },
-            {
-              accountId: creditAccount.id,
-              debit: 0,
-              credit: dto.amount,
-              partyType: 'vendor',
-              partyId: dto.partyId || vendor?.id,
-            },
-          ],
-        },
-      },
-      include: {
-        accountingPeriod: true,
-        lines: {
-          include: {
-            account: true,
+        const payment = await tx.payment.create({
+          data: {
+            businessId,
+            direction: 'paid',
+            partyType: 'vendor',
+            partyId: dto.partyId || vendor?.id,
+            amount: dto.amount,
+            paymentMethod: dto.paymentMethod,
+            paymentAccountId: creditAccount.id,
+            paymentDate: entryDate,
+            notes: dto.notes,
           },
-        },
-      },
-    });
+        });
 
-    return {
-      message: `Supplier payment recorded in ${period.label}`,
-      payment,
-      entry,
-    };
+        const entry = await tx.journalEntry.create({
+          data: {
+            businessId,
+            accountingPeriodId: period.id,
+            entryDate,
+            sourceType: 'supplier_payment',
+            sourceId: payment.id,
+            narration: dto.notes || 'Supplier payment made',
+            createdById: userId,
+            lines: {
+              create: [
+                {
+                  accountId: payableAccount.id,
+                  debit: dto.amount,
+                  credit: 0,
+                  partyType: 'vendor',
+                  partyId: dto.partyId || vendor?.id,
+                },
+                {
+                  accountId: creditAccount.id,
+                  debit: 0,
+                  credit: dto.amount,
+                  partyType: 'vendor',
+                  partyId: dto.partyId || vendor?.id,
+                },
+              ],
+            },
+          },
+          include: {
+            accountingPeriod: true,
+            lines: {
+              include: {
+                account: true,
+              },
+            },
+          },
+        });
+
+        const entryNo = await newPostingReference(tx, this.references, businessId, 'journal', entry.id, entryDate);
+        const sourceNo = await newPostingReference(tx, this.references, businessId, 'payment', payment.id, entryDate);
+        return {
+          message: `Supplier payment recorded in ${period.label}`,
+          payment: { ...payment, paymentNo: sourceNo, referenceNo: sourceNo, displayNumber: sourceNo },
+          entry: { ...entry, entryNo, displayNumber: entryNo, referenceNo: entryNo },
+        };
+      },
+    );
   }
 
   async createJournalEntry(userId: string, businessId: string, dto: CreateJournalEntryDto) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
-    const period = await this.periods.ensurePostingAllowed(userId, businessId, entryDate);
+    return executePosting(this.prisma, businessId, userId, 'journal', dto,
+      () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
+      async (tx, period) => {
 
-    if (!dto.lines?.length || dto.lines.length < 2) {
-      throw new BadRequestException('Journal entry needs at least two lines');
-    }
+        const { debitTotal, creditTotal } = journalAmounts(dto.lines);
+        const accountIds = [...new Set(dto.lines.map((line) => line.accountId))];
+        const count = await tx.account.count({ where: { id: { in: accountIds }, businessId, isActive: true } });
+        if (count !== accountIds.length) throw new BadRequestException('Journal contains an inactive or foreign account.');
 
-    const debitTotal = dto.lines.reduce((sum, line) => sum + Number(line.debit || 0), 0);
-    const creditTotal = dto.lines.reduce((sum, line) => sum + Number(line.credit || 0), 0);
-
-    if (Math.abs(debitTotal - creditTotal) > 0.001) {
-      throw new BadRequestException('Debits and credits must be equal');
-    }
-
-    const entry = await this.prisma.journalEntry.create({
-      data: {
-        businessId,
-        accountingPeriodId: period.id,
-        entryDate,
-        sourceType: 'manual_journal',
-        narration: dto.narration,
-        createdById: userId,
-        lines: {
-          create: dto.lines.map((line) => ({
-            accountId: line.accountId,
-            debit: line.debit || 0,
-            credit: line.credit || 0,
-            description: line.description,
-          })),
-        },
-      },
-      include: {
-        accountingPeriod: true,
-        lines: {
-          include: {
-            account: true,
+        const entry = await tx.journalEntry.create({
+          data: {
+            businessId,
+            accountingPeriodId: period.id,
+            entryDate,
+            sourceType: 'manual_journal',
+            narration: dto.narration,
+            createdById: userId,
+            lines: {
+              create: dto.lines.map((line) => ({
+                accountId: line.accountId,
+                debit: line.debit || 0,
+                credit: line.credit || 0,
+                description: line.description,
+              })),
+            },
           },
-        },
+          include: {
+            accountingPeriod: true,
+            lines: {
+              include: {
+                account: true,
+              },
+            },
+          },
+        });
+
+        await this.log(userId, businessId, 'MANUAL_JOURNAL_CREATED', 'JournalEntry', entry.id, {
+          narration: dto.narration,
+          debitTotal,
+          creditTotal,
+          period: period.label,
+        }, tx);
+
+        const entryNo = await newPostingReference(tx, this.references, businessId, 'journal', entry.id, entryDate);
+        return {
+          message: `Manual journal posted in ${period.label}`,
+          entry: { ...entry, entryNo, displayNumber: entryNo, referenceNo: entryNo },
+        };
       },
-    });
-
-    await this.log(userId, businessId, 'MANUAL_JOURNAL_CREATED', 'JournalEntry', entry.id, {
-      narration: dto.narration,
-      debitTotal,
-      creditTotal,
-      period: period.label,
-    });
-
-    return {
-      message: `Manual journal posted in ${period.label}`,
-      entry,
-    };
+    );
   }
 
   async dashboard(userId: string, businessId: string) {
@@ -1409,8 +1475,8 @@ export class AccountingService {
     return credit - debit;
   }
 
-  private async getAccountsMap(businessId: string) {
-    const accounts = await this.prisma.account.findMany({
+  private async getAccountsMap(businessId: string, tx: Prisma.TransactionClient = this.prisma) {
+    const accounts = await tx.account.findMany({
       where: {
         businessId,
         isActive: true,
@@ -1439,8 +1505,8 @@ export class AccountingService {
     return match || accounts['5600'] || accounts['6999'];
   }
 
-  private async findOrCreateCustomer(businessId: string, name: string) {
-    const existing = await this.prisma.customer.findFirst({
+  private async findOrCreateCustomer(businessId: string, name: string, tx: Prisma.TransactionClient = this.prisma) {
+    const existing = await tx.customer.findFirst({
       where: {
         businessId,
         name: {
@@ -1454,7 +1520,7 @@ export class AccountingService {
       return existing;
     }
 
-    return this.prisma.customer.create({
+    return tx.customer.create({
       data: {
         businessId,
         name,
@@ -1462,8 +1528,8 @@ export class AccountingService {
     });
   }
 
-  private async findOrCreateVendor(businessId: string, name: string) {
-    const existing = await this.prisma.vendor.findFirst({
+  private async findOrCreateVendor(businessId: string, name: string, tx: Prisma.TransactionClient = this.prisma) {
+    const existing = await tx.vendor.findFirst({
       where: {
         businessId,
         name: {
@@ -1477,7 +1543,7 @@ export class AccountingService {
       return existing;
     }
 
-    return this.prisma.vendor.create({
+    return tx.vendor.create({
       data: {
         businessId,
         name,
@@ -1564,8 +1630,9 @@ export class AccountingService {
     entityType: string,
     entityId: string,
     afterJson: any,
+    tx: Prisma.TransactionClient = this.prisma,
   ) {
-    const business = await this.prisma.business.findUnique({
+    const business = await tx.business.findUnique({
       where: {
         id: businessId,
       },
@@ -1574,7 +1641,7 @@ export class AccountingService {
       },
     });
 
-    await this.prisma.auditLog.create({
+    await tx.auditLog.create({
       data: {
         organizationId: business?.organizationId,
         businessId,

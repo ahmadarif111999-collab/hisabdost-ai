@@ -17,6 +17,10 @@ export class CreateInvoiceItemDto {
 export class CreateInvoiceDto {
   @IsOptional()
   @IsString()
+  operationId?: string;
+
+  @IsOptional()
+  @IsString()
   customerName?: string;
 
   @IsOptional()

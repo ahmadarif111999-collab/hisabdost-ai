@@ -91,6 +91,12 @@ jobs:
       - name: Build frontend
         run: pnpm --filter @pakbooks/web build
 
+      - name: Prepare isolated CI schema
+        run: pnpm --filter @pakbooks/api exec prisma db push --skip-generate
+
+      - name: Verify Phase II posting integrity on isolated PostgreSQL
+        run: pnpm --filter @pakbooks/api exec tsx tests/phase2-posting-integrity.ts
+
       - name: Verify backend startup and health
         shell: bash
         run: |

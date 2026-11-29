@@ -3,6 +3,10 @@ import { IsArray, IsEnum, IsIn, IsNumber, IsOptional, IsString, Min, ValidateNes
 import { Type } from 'class-transformer';
 
 export class CreateSaleDto {
+  @IsOptional()
+  @IsString()
+  operationId?: string;
+
   @IsNumber()
   @Min(1)
   amount!: number;
@@ -29,6 +33,10 @@ export class CreateSaleDto {
 }
 
 export class CreatePurchaseDto {
+  @IsOptional()
+  @IsString()
+  operationId?: string;
+
   @IsNumber()
   @Min(1)
   amount!: number;
@@ -59,6 +67,10 @@ export class CreatePurchaseDto {
 }
 
 export class CreateExpenseDto {
+  @IsOptional()
+  @IsString()
+  operationId?: string;
+
   @IsNumber()
   @Min(1)
   amount!: number;
@@ -93,6 +105,10 @@ export class CreateExpenseDto {
 }
 
 export class CreatePaymentDto {
+  @IsOptional()
+  @IsString()
+  operationId?: string;
+
   @IsNumber()
   @Min(1)
   amount!: number;
@@ -152,6 +168,10 @@ export class JournalLineDto {
 }
 
 export class CreateJournalEntryDto {
+  @IsOptional()
+  @IsString()
+  operationId?: string;
+
   @IsString()
   narration!: string;
 
