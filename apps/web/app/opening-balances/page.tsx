@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { ClientRequired } from '@/components/ClientRequired';
 import { Button, Card, Input, Select } from '@/components/Card';
@@ -269,6 +270,7 @@ export default function OpeningBalancesPage() {
           {error && (
             <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               {error}
+              {error.toLowerCase().includes('overlap') && <Link href="/periods" className="ml-2 font-semibold underline">Review accounting calendar conflicts</Link>}
             </div>
           )}
 

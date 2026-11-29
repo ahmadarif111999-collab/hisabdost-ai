@@ -8,6 +8,17 @@ import { PeriodsService } from './periods.service';
 export class PeriodsController {
   constructor(private readonly periods: PeriodsService) {}
 
+  @Get('calendar-conflicts')
+  conflicts(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string) {
+    return this.periods.calendarConflicts(user.sub, businessId);
+  }
+
+  @Patch('periods/:periodId/trim-conflict')
+  trimConflict(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string, @Param('periodId') periodId: string,
+    @Body() dto: { expectedEnd: string; proposedEnd: string; reason: string }) {
+    return this.periods.trimConflictingPeriod(user.sub, businessId, periodId, dto);
+  }
+
   @Get('dashboard')
   dashboard(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string) {
     return this.periods.dashboard(user.sub, businessId);

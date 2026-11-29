@@ -130,6 +130,29 @@ async function main() {
     await fiscal.repairOpeningBalances(user.id, fiscalBusiness.id, original.id, true);
     assert.equal((await prisma.journalEntry.findUniqueOrThrow({ where: { id: opening.id } })).isSystemGenerated, false);
     await assert.rejects(fiscal.updateFiscalCalendar(user.id, fiscalBusiness.id, { fiscalYearStartMonth: now.getUTCMonth() + 1, fiscalYearStartDay: 1 }));
+    const conflictBusiness = await prisma.business.create({ data: { name: 'Overlap CI', organizationId: org.id } });
+    const conflictAccess = { getUserAccessForBusiness: async (_user: string, id: string) => {
+      assert.equal(id, conflictBusiness.id); return { business: conflictBusiness, firmMembership: { id: 'ci-firm' } };
+    } } as unknown as BusinessesService;
+    const conflictService = new PeriodsService(prisma, conflictAccess);
+    const oldPeriod = await prisma.accountingPeriod.create({ data: { businessId: conflictBusiness.id, label: 'Old', startDate: new Date('2024-01-01T00:00:00Z'), endDate: new Date('2024-12-31T23:59:59.999Z') } });
+    const later = await prisma.accountingPeriod.create({ data: { businessId: conflictBusiness.id, label: 'Later', startDate: new Date('2024-07-01T00:00:00Z'), endDate: new Date('2025-06-30T23:59:59.999Z') } });
+    const keep = await prisma.journalEntry.create({ data: { businessId: conflictBusiness.id, accountingPeriodId: oldPeriod.id, entryDate: new Date('2024-02-01T00:00:00Z'), sourceType: 'test', narration: 'Keep journal' } });
+    const conflict = await conflictService.calendarConflicts(user.id, conflictBusiness.id);
+    assert.equal(conflict.conflicts.length, 1);
+    assert.equal(conflict.periods.find(p => p.id === oldPeriod.id)?.journalCount, 1);
+    await assert.rejects(conflictService.ensureCurrentPeriod(user.id, conflictBusiness.id), /overlapping periods/);
+    const trim = { expectedEnd: oldPeriod.endDate.toISOString(), proposedEnd: '2024-06-30T23:59:59.999Z', reason: 'CI transition test' };
+    const blocked = await prisma.journalEntry.create({ data: { businessId: conflictBusiness.id, accountingPeriodId: oldPeriod.id, entryDate: new Date('2024-08-01T00:00:00Z'), sourceType: 'test', narration: 'Must not move' } });
+    await assert.rejects(conflictService.trimConflictingPeriod(user.id, conflictBusiness.id, oldPeriod.id, trim));
+    assert.equal((await prisma.accountingPeriod.findUniqueOrThrow({ where: { id: oldPeriod.id } })).endDate.toISOString(), oldPeriod.endDate.toISOString());
+    // Remove only the intentionally generated fixture in isolated CI, never production data.
+    await prisma.journalEntry.delete({ where: { id: blocked.id } });
+    await conflictService.trimConflictingPeriod(user.id, conflictBusiness.id, oldPeriod.id, trim);
+    assert.equal((await conflictService.calendarConflicts(user.id, conflictBusiness.id)).conflicts.length, 0);
+    assert.equal((await prisma.journalEntry.findUniqueOrThrow({ where: { id: keep.id } })).accountingPeriodId, oldPeriod.id);
+    assert.equal((await prisma.accountingPeriod.findUniqueOrThrow({ where: { id: later.id } })).startDate.toISOString(), later.startDate.toISOString());
+    assert.equal(await prisma.periodCloseLog.count({ where: { accountingPeriodId: oldPeriod.id, action: 'PERIOD_OVERLAP_END_TRIMMED' } }), 1);
     console.log('Phase II fiscal period correction tests passed on isolated CI PostgreSQL.');
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }
