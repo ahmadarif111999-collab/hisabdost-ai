@@ -98,6 +98,39 @@ async function main() {
     // A completed same-key request replays even after the period closes.
     assert.equal((await accounting.createExpense(user.id, b.id, dto)).entry.id, one.entry.id);
     assert.equal(await count(), before);
+    // Period correction must retain the current period ID and every linked journal.
+    const fiscalBusiness = await prisma.business.create({ data: { name: 'Fiscal correction CI', organizationId: org.id,
+      fiscalYearStartMonth: now.getUTCMonth() + 1, fiscalYearStartDay: 1 } });
+    const fiscalAccess = {
+      getUserAccessForBusiness: async (_user: string, id: string) => {
+        assert.equal(id, fiscalBusiness.id);
+        return { business: await prisma.business.findUniqueOrThrow({ where: { id } }), firmMembership: { id: 'ci-firm' } };
+      },
+      getAccessibleBusiness: async (_user: string, id: string) => prisma.business.findUniqueOrThrow({ where: { id } }),
+    } as unknown as BusinessesService;
+    const fiscal = new PeriodsService(prisma, fiscalAccess);
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const end = new Date(Date.UTC(now.getUTCFullYear() + 1, now.getUTCMonth(), 1) - 1);
+    const original = await prisma.accountingPeriod.create({ data: { businessId: fiscalBusiness.id, label: 'Original FY', startDate: start, endDate: end } });
+    const linked = await prisma.journalEntry.create({ data: { businessId: fiscalBusiness.id, accountingPeriodId: original.id,
+      entryDate: now, sourceType: 'test', narration: 'Preserve this journal' } });
+    const previousMonth = now.getUTCMonth() === 0 ? 12 : now.getUTCMonth();
+    const corrected = await fiscal.updateFiscalCalendar(user.id, fiscalBusiness.id, { fiscalYearStartMonth: previousMonth, fiscalYearStartDay: 1 });
+    assert.equal(corrected.currentPeriod.id, original.id);
+    assert.equal(await prisma.accountingPeriod.count({ where: { businessId: fiscalBusiness.id } }), 1);
+    assert.equal((await prisma.journalEntry.findUniqueOrThrow({ where: { id: linked.id } })).accountingPeriodId, original.id);
+    const historical = await fiscal.createHistoricalPeriod(user.id, fiscalBusiness.id, now.getUTCFullYear() - 3);
+    const repeated = await fiscal.createHistoricalPeriod(user.id, fiscalBusiness.id, now.getUTCFullYear() - 3);
+    assert.equal(historical.period.id, repeated.period.id);
+    assert.equal(historical.period.status, 'AUTO_CLOSED');
+    // A manual opening journal must not be silently replaced by automated repair.
+    const opening = await prisma.journalEntry.create({ data: { businessId: fiscalBusiness.id, accountingPeriodId: original.id,
+      entryDate: corrected.currentPeriod.startDate, sourceType: 'opening_balance', sourceId: `period:${original.id}`,
+      narration: 'Manual opening', isSystemGenerated: false } });
+    await fiscal.repairOpeningBalances(user.id, fiscalBusiness.id, original.id, true);
+    assert.equal((await prisma.journalEntry.findUniqueOrThrow({ where: { id: opening.id } })).isSystemGenerated, false);
+    await assert.rejects(fiscal.updateFiscalCalendar(user.id, fiscalBusiness.id, { fiscalYearStartMonth: now.getUTCMonth() + 1, fiscalYearStartDay: 1 }));
+    console.log('Phase II fiscal period correction tests passed on isolated CI PostgreSQL.');
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }
 }

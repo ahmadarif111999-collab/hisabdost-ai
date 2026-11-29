@@ -143,6 +143,21 @@ export default function PeriodsPage() {
     }
   }
 
+  const [historicalYear, setHistoricalYear] = useState(String(new Date().getFullYear() - 1));
+  const [creatingHistorical, setCreatingHistorical] = useState(false);
+  async function createHistorical(e: FormEvent) {
+    e.preventDefault();
+    const businessId = getBusinessId();
+    if (!businessId || creatingHistorical) return;
+    setCreatingHistorical(true); setError(''); setMessage('');
+    try {
+      const result = await api<{ message: string }>(`/periods/businesses/${businessId}/historical-year`, { method: 'POST', body: JSON.stringify({ year: Number(historicalYear) }) });
+      setMessage(result.message);
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not create historical period'); }
+    finally { setCreatingHistorical(false); }
+  }
+
   async function repairOpeningBalances(period: Period) {
     if (repairingPeriodId) return;
 
@@ -372,6 +387,17 @@ export default function PeriodsPage() {
                       >
                         {savingCalendar ? 'Saving...' : 'Save Fiscal Calendar'}
                       </Button>
+                    </form>
+                  </Card>
+
+                  <Card>
+                    <h2 className="text-xl font-bold text-slate-900">Create historical year</h2>
+                    <p className="mt-1 text-sm text-slate-500">Uses this company's fiscal calendar. The year is created closed; authorized reopening is required before historical posting.</p>
+                    <form onSubmit={createHistorical} className="mt-4 space-y-3">
+                      <label className="block text-sm">Fiscal start year
+                        <Input type="number" min="1900" max={new Date().getFullYear()} required value={historicalYear} onChange={e=>setHistoricalYear(e.target.value)} />
+                      </label>
+                      <Button disabled={creatingHistorical} type="submit">{creatingHistorical ? 'Creating...' : 'Create historical year'}</Button>
                     </form>
                   </Card>
 

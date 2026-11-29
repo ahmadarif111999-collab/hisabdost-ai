@@ -22,6 +22,11 @@ export class PeriodsController {
     return this.periods.updateFiscalCalendar(user.sub, businessId, dto);
   }
 
+  @Post('historical-year')
+  createHistoricalYear(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string, @Body() dto: { year: number }) {
+    return this.periods.createHistoricalPeriod(user.sub, businessId, dto.year);
+  }
+
   @Post('ensure-current')
   ensureCurrent(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string) {
     return this.periods.ensureCurrentPeriod(user.sub, businessId);
