@@ -1,3 +1,4 @@
+import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import { Injectable } from '@nestjs/common';
 import { AccountType } from '@prisma/client';
 import { BusinessesService } from '../businesses/businesses.service';
@@ -203,8 +204,7 @@ export class FinancialStatementsService {
     filters: NormalizedFilter,
   ): Promise<Statement> {
     const balances = await this.accountBalances(businessId, filters.startDate, filters.endDate);
-    const hasClosingEntry = await this.hasYearEndClose(businessId, filters.startDate, filters.endDate);
-    const profitLossTotals = await this.profitLossTotals(businessId, filters.startDate, filters.endDate);
+    const unclosedProfit = balances.reduce((sum, row) => sum + (row.type === 'INCOME' ? row.closingBalance : row.type === 'EXPENSE' ? -row.closingBalance : 0), 0);
 
     const assets = balances
       .filter((row) => row.type === AccountType.ASSET)
@@ -239,13 +239,13 @@ export class FinancialStatementsService {
         signedBalance: row.closingBalance,
       }));
 
-    if (!hasClosingEntry && Math.abs(profitLossTotals.netProfit) >= 0.01) {
+    if (Math.abs(unclosedProfit) >= 0.01) {
       equity.push({
         code: 'PL',
-        account: profitLossTotals.netProfit >= 0 ? 'Current period profit' : 'Current period loss',
-        amount: Math.abs(profitLossTotals.netProfit),
-        side: profitLossTotals.netProfit >= 0 ? 'Credit' : 'Debit',
-        signedBalance: profitLossTotals.netProfit,
+        account: unclosedProfit >= 0 ? 'Unclosed profit' : 'Unclosed loss',
+        amount: Math.abs(unclosedProfit),
+        side: unclosedProfit >= 0 ? 'Credit' : 'Debit',
+        signedBalance: unclosedProfit,
       });
     }
 
@@ -300,9 +300,7 @@ export class FinancialStatementsService {
             balanceCheck,
           },
           note:
-            hasClosingEntry
-              ? 'Year-end closing entry is posted for this period.'
-              : 'Current-period profit/loss is shown in equity because the year-end closing entry has not been posted yet.',
+            'Equity includes any cumulative profit or loss not yet transferred by a posted closing journal. System carry-forward snapshots are excluded.',
         },
       ],
     };
@@ -324,7 +322,7 @@ export class FinancialStatementsService {
     const entries = await this.prisma.journalEntry.findMany({
       where: {
         businessId,
-        status: 'POSTED',
+        ...balanceJournalFilter,
         entryDate: {
           gte: new Date(filters.startDate),
           lte: this.endOfDay(filters.endDate),
@@ -346,7 +344,10 @@ export class FinancialStatementsService {
       return a.id.localeCompare(b.id);
     });
 
-    const rows = entries
+    const manualOpeningCash = entries.filter(entry => entry.sourceType === 'opening_balance')
+      .flatMap(entry => entry.lines).filter(line => cashAccountIds.has(line.accountId))
+      .reduce((sum, line) => sum + Number(line.debit) - Number(line.credit), 0);
+    const rows = entries.filter(entry => entry.sourceType !== 'opening_balance')
       .map((entry) => {
         const cashMovement = entry.lines
           .filter((line) => cashAccountIds.has(line.accountId))
@@ -377,7 +378,7 @@ export class FinancialStatementsService {
     const investingNet = investingRows.reduce((sum, row) => sum + row.netMovement, 0);
     const financingNet = financingRows.reduce((sum, row) => sum + row.netMovement, 0);
     const netIncrease = operatingNet + investingNet + financingNet;
-    const closingCash = openingCash + netIncrease;
+    const closingCash = openingCash + manualOpeningCash + netIncrease;
 
     const columns: StatementColumn[] = [
       { key: 'date', label: 'Date' },
@@ -426,6 +427,7 @@ export class FinancialStatementsService {
           ],
           rows: [
             { description: 'Opening cash and bank balance', amount: openingCash },
+            ...(Math.abs(manualOpeningCash) >= 0.01 ? [{ description: 'Manual opening balances entered during period (not cash flows)', amount: manualOpeningCash }] : []),
             { description: 'Net increase / decrease in cash', amount: netIncrease },
             { description: 'Closing cash and bank balance', amount: closingCash },
           ],
@@ -555,7 +557,7 @@ export class FinancialStatementsService {
         noteNo: '1',
         title: 'Basis of preparation',
         description:
-          'These financial statements are generated from posted journal entries in HisabDost AI for the selected client and period.',
+          'These financial statements use posted journal history. Automatically generated opening balances are carry-forward snapshots, not additional ledger movements.',
       },
       {
         noteNo: '2',
@@ -646,7 +648,7 @@ export class FinancialStatementsService {
           businessId,
         },
         journalEntry: {
-          status: 'POSTED',
+          ...balanceJournalFilter,
           entryDate: {
             lte: end,
           },
@@ -716,7 +718,7 @@ export class FinancialStatementsService {
         },
         journalEntry: {
           businessId,
-          status: 'POSTED',
+          ...balanceJournalFilter,
           entryDate: {
             gte: new Date(startDate),
             lte: this.endOfDay(endDate),
@@ -811,7 +813,7 @@ export class FinancialStatementsService {
           in: accountIds,
         },
         journalEntry: {
-          status: 'POSTED',
+          ...balanceJournalFilter,
           entryDate: {
             lt: new Date(date),
           },
@@ -832,7 +834,7 @@ export class FinancialStatementsService {
       where: {
         accountId,
         journalEntry: {
-          status: 'POSTED',
+          ...balanceJournalFilter,
           entryDate: {
             lt: new Date(date),
           },
@@ -855,7 +857,7 @@ export class FinancialStatementsService {
       where: {
         accountId,
         journalEntry: {
-          status: 'POSTED',
+          ...balanceJournalFilter,
           entryDate: {
             gte: new Date(startDate),
             lte: this.endOfDay(endDate),

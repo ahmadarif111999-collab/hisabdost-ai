@@ -1,3 +1,4 @@
+import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import {
   BadRequestException,
   Injectable,
@@ -455,8 +456,7 @@ export class AccountingViewsService {
                 accountId:
                   account.id,
                 journalEntry: {
-                  status:
-                    'POSTED',
+                  ...balanceJournalFilter,
                   entryDate: {
                     lt: fromDate,
                   },
@@ -496,8 +496,7 @@ export class AccountingViewsService {
           accountId:
             account.id,
           journalEntry: {
-            status:
-              'POSTED',
+            ...balanceJournalFilter,
             ...(fromDate ||
             toDate
               ? {

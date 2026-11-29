@@ -1,3 +1,4 @@
+import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Account, AccountType, Prisma } from '@prisma/client';
 import { executePosting, journalAmounts, newPostingReference, positiveAmount } from '../../common/accounting-posting.util';
@@ -772,7 +773,7 @@ export class AccountingService {
         where: {
           accountId: account.id,
           journalEntry: {
-            status: 'POSTED',
+            ...balanceJournalFilter,
           },
         },
       });
@@ -819,7 +820,7 @@ export class AccountingService {
       where: {
         accountId: account.id,
         journalEntry: {
-          status: 'POSTED',
+          ...balanceJournalFilter,
         },
       },
       include: {
@@ -1001,7 +1002,7 @@ export class AccountingService {
         where: {
           accountId: account.id,
           journalEntry: {
-            status: 'POSTED',
+            ...balanceJournalFilter,
             ...(from || to
               ? {
                   entryDate: {
@@ -1016,7 +1017,11 @@ export class AccountingService {
 
       const debit = lines.reduce((sum, line) => sum + Number(line.debit || 0), 0);
       const credit = lines.reduce((sum, line) => sum + Number(line.credit || 0), 0);
-      const balance = this.naturalBalance(account.type, debit, credit);
+      const openingLines = from ? await this.prisma.journalLine.findMany({
+        where: { accountId: account.id, journalEntry: { ...balanceJournalFilter, entryDate: { lt: new Date(from) } } },
+      }) : [];
+      const opening = openingLines.reduce((sum, line) => sum + Number(line.debit) - Number(line.credit), 0);
+      const balance = this.naturalBalance(account.type, debit, credit) + opening;
 
       rows.push({
         accountId: account.id,
@@ -1074,7 +1079,7 @@ export class AccountingService {
         where: {
           accountId: account.id,
           journalEntry: {
-            status: 'POSTED',
+            ...balanceJournalFilter,
             ...(from || to
               ? {
                   entryDate: {
@@ -1144,7 +1149,7 @@ export class AccountingService {
         where: {
           accountId: account.id,
           journalEntry: {
-            status: 'POSTED',
+            ...balanceJournalFilter,
           },
         },
       });
@@ -1420,7 +1425,8 @@ export class AccountingService {
           },
         },
         journalEntry: {
-          status: 'POSTED',
+          ...balanceJournalFilter,
+          sourceType: { not: 'year_end_close' },
           ...(from || to
             ? {
                 entryDate: {
@@ -1456,7 +1462,7 @@ export class AccountingService {
       where: {
         accountId: account.id,
         journalEntry: {
-          status: 'POSTED',
+          ...balanceJournalFilter,
         },
       },
     });

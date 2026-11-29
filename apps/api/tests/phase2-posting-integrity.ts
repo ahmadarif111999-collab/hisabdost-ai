@@ -1,3 +1,5 @@
+import { FinancialStatementsService } from '../src/modules/accounting/financial-statements.service';
+import { AccountingReportingService } from '../src/modules/accounting/accounting-reporting.service';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -153,6 +155,48 @@ async function main() {
     assert.equal((await prisma.journalEntry.findUniqueOrThrow({ where: { id: keep.id } })).accountingPeriodId, oldPeriod.id);
     assert.equal((await prisma.accountingPeriod.findUniqueOrThrow({ where: { id: later.id } })).startDate.toISOString(), later.startDate.toISOString());
     assert.equal(await prisma.periodCloseLog.count({ where: { accountingPeriodId: oldPeriod.id, action: 'PERIOD_OVERLAP_END_TRIMMED' } }), 1);
+    // ABC-style fiscal carry-forward: automatic opening journals are snapshots, not new money.
+    const roll = await prisma.business.create({ data: { name: 'Carry forward CI', organizationId: org.id, fiscalYearStartMonth: 7 } });
+    const rollAccess = { getAccessibleBusiness: async () => roll } as unknown as BusinessesService;
+    const rollPeriods = new PeriodsService(prisma, rollAccess);
+    const rollAccounting = new AccountingService(prisma, rollAccess, rollPeriods, refs);
+    const rollReports = new AccountingReportingService(prisma, rollAccess);
+    const rollFs = new FinancialStatementsService(prisma, rollAccess);
+    const old = await prisma.accountingPeriod.create({ data: { businessId: roll.id, label: '2024-25', startDate: new Date('2024-07-01'), endDate: new Date('2025-06-30T23:59:59.999Z') } });
+    const next = await prisma.accountingPeriod.create({ data: { businessId: roll.id, label: '2025-26', startDate: new Date('2025-07-01'), endDate: new Date('2026-06-30T23:59:59.999Z') } });
+    const c = await account('1000', 'Cash', 'ASSET', roll.id);
+    const r = await account('1100', 'Receivables', 'ASSET', roll.id);
+    const rev = await account('4000', 'Sales', 'INCOME', roll.id);
+    const exp = await account('5100', 'Rent', 'EXPENSE', roll.id);
+    const eq = await prisma.account.create({ data: { businessId: roll.id, code: '3000', name: 'Owner Capital', type: 'EQUITY' } });
+    await prisma.journalEntry.create({ data: { businessId: roll.id, accountingPeriodId: old.id, entryDate: new Date('2025-05-07'), sourceType: 'sale', narration: 'Sales', lines: { create: [{ accountId: c.id, debit: 45000 }, { accountId: r.id, debit: 65000 }, { accountId: rev.id, credit: 110000 }] } } });
+    await prisma.journalEntry.create({ data: { businessId: roll.id, accountingPeriodId: old.id, entryDate: new Date('2025-05-08'), sourceType: 'expense', narration: 'Rent', lines: { create: [{ accountId: exp.id, debit: 8000 }, { accountId: c.id, credit: 8000 }] } } });
+    const snapshotLines = [{ accountId: c.id, debit: 37000 }, { accountId: r.id, debit: 65000 }, { accountId: eq.id, credit: 102000 }];
+    await prisma.openingBalance.createMany({ data: snapshotLines.map(line => ({ ...line, businessId: roll.id, accountingPeriodId: next.id })) });
+    const snapshot = await prisma.journalEntry.create({ data: { businessId: roll.id, accountingPeriodId: next.id, entryDate: next.startDate, sourceType: 'opening_balance', sourceId: `period:${next.id}`, narration: 'Opening snapshot', isSystemGenerated: true, lines: { create: snapshotLines } }, include: { lines: true } });
+    await rollPeriods.repairOpeningBalances(user.id, roll.id, next.id, true);
+    const unchanged = await prisma.journalEntry.findUniqueOrThrow({ where: { id: snapshot.id }, include: { lines: true } });
+    assert.deepEqual(unchanged.lines.map(line => line.id).sort(), snapshot.lines.map(line => line.id).sort());
+    assert.equal((await rollAccounting.ledger(user.id, roll.id, c.id)).closingBalance, 37000);
+    assert.equal((await rollAccounting.ledger(user.id, roll.id, r.id)).closingBalance, 65000);
+    let fs = await rollFs.preview(user.id, roll.id, { startDate: '2025-07-01', endDate: '2025-07-01' });
+    assert.equal(fs.statements.find(x => x.key === 'financial-position')!.sections[2].totals!.balanceCheck, 0);
+    assert.equal(fs.statements.find(x => x.key === 'financial-position')!.sections[2].totals!.totalEquity, 102000);
+    const cashSummary = fs.statements.find(x => x.key === 'cash-flows')!.sections.at(-1)!.rows;
+    assert.equal(cashSummary.find(x => x.description === 'Closing cash and bank balance')!.amount, 37000);
+    assert.equal(cashSummary.find(x => x.description === 'Net increase / decrease in cash')!.amount, 0);
+    // Real closing journal must count in balance sheet and trial balance, but not in P&L.
+    await prisma.journalEntry.create({ data: { businessId: roll.id, accountingPeriodId: old.id, entryDate: old.endDate, sourceType: 'year_end_close', narration: 'Close', isSystemGenerated: true, lines: { create: [{ accountId: rev.id, debit: 110000 }, { accountId: exp.id, credit: 8000 }, { accountId: eq.id, credit: 102000 }] } } });
+    assert.equal((await rollAccounting.profitLoss(user.id, roll.id, '2024-07-01', '2025-06-30T23:59:59.999Z')).netProfit, 102000);
+    const pl = await rollReports.preview(user.id, roll.id, { reportType: 'profit-loss', startDate: '2024-07-01', endDate: '2025-06-30' });
+    assert.equal(pl.sections[0].totals!.netProfit, 102000);
+    const tb = await rollAccounting.trialBalance(user.id, roll.id);
+    assert.equal(tb.totalDebit, tb.totalCredit);
+    assert.equal(tb.rows.find(row => row.id === eq.id)!.balance, 102000);
+    await prisma.journalEntry.create({ data: { businessId: roll.id, accountingPeriodId: next.id, entryDate: new Date('2025-07-02'), sourceType: 'opening_balance', narration: 'Explicit manual imported opening adjustment', isSystemGenerated: false, lines: { create: [{ accountId: c.id, debit: 1000 }, { accountId: eq.id, credit: 1000 }] } } });
+    assert.equal((await rollAccounting.ledger(user.id, roll.id, c.id)).closingBalance, 38000);
+    assert.equal(await prisma.journalEntry.count({ where: { businessId: roll.id, id: snapshot.id } }), 1);
+    console.log('Carry-forward reporting regression passed.');
     console.log('Phase II fiscal period correction tests passed on isolated CI PostgreSQL.');
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }
