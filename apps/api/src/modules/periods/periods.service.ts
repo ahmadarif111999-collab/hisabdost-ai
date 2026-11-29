@@ -112,108 +112,83 @@ export class PeriodsService {
       throw new BadRequestException('Fiscal year start day must be between 1 and 31.');
     }
 
-    const before = {
-      fiscalYearStartMonth: access.business.fiscalYearStartMonth,
-      fiscalYearStartDay: access.business.fiscalYearStartDay || 1,
-    };
-
-    const updated = await this.prisma.business.update({
-      where: { id: businessId },
-      data: { fiscalYearStartMonth, fiscalYearStartDay },
+    // Reject impossible recurring dates rather than silently clamping them.
+    if (this.safeUtcDate(2025, fiscalYearStartMonth, fiscalYearStartDay).getUTCDate() !== fiscalYearStartDay) {
+      throw new BadRequestException('Choose a fiscal start date valid in every year.');
+    }
+    const now = new Date();
+    const range = this.periodRangeForDate(now, fiscalYearStartMonth, fiscalYearStartDay);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${businessId} FOR UPDATE`;
+      const business = await tx.business.findUniqueOrThrow({ where: { id: businessId } });
+      const current = await tx.accountingPeriod.findMany({ where: {
+        businessId, startDate: { lte: now }, endDate: { gte: now },
+      } });
+      if (current.length > 1) throw new BadRequestException('Overlapping current periods exist. Review them before changing the calendar.');
+      const period = current[0];
+      if (business.fiscalYearStartMonth === fiscalYearStartMonth && (business.fiscalYearStartDay || 1) === fiscalYearStartDay && period) {
+        return { message: 'Fiscal calendar unchanged.', business, currentPeriod: this.serializePeriod(period) };
+      }
+      if (period) {
+        await tx.$queryRaw`SELECT "id" FROM "AccountingPeriod" WHERE "id" = ${period.id} FOR UPDATE`;
+        const locked = await tx.accountingPeriod.findUniqueOrThrow({ where: { id: period.id } });
+        if (locked.status !== PeriodStatus.OPEN) throw new BadRequestException('Only an open current period can be corrected.');
+        const excluded = await tx.journalEntry.count({ where: { accountingPeriodId: period.id,
+          OR: [{ entryDate: { lt: range.startDate } }, { entryDate: { gt: range.endDate } }] } });
+        if (excluded) throw new BadRequestException('The proposed dates exclude existing entries. No changes were made.');
+        if (locked.startDate.getTime() !== range.startDate.getTime()) {
+          const openings = await tx.openingBalance.count({ where: { accountingPeriodId: period.id } });
+          const openingJournals = await tx.journalEntry.count({ where: { accountingPeriodId: period.id, sourceType: 'opening_balance' } });
+          if (openings || openingJournals) throw new BadRequestException('Existing opening balances require review before moving the fiscal start date.');
+        }
+      }
+      const overlap = await tx.accountingPeriod.count({ where: { businessId,
+        ...(period ? { id: { not: period.id } } : {}), startDate: { lte: range.endDate }, endDate: { gte: range.startDate } } });
+      if (overlap) throw new BadRequestException('The proposed dates overlap another accounting period. No changes were made.');
+      const unassigned = await tx.journalEntry.count({ where: { businessId, entryDate: { gte: range.startDate, lte: range.endDate },
+        OR: [{ accountingPeriodId: null }, ...(period ? [{ accountingPeriodId: { not: period.id } }] : [{ accountingPeriodId: { not: null } }])] } });
+      if (unassigned) throw new BadRequestException('Existing entries are assigned to another period or have no period. Review them before changing the calendar.');
+      const updatedPeriod = period
+        ? await tx.accountingPeriod.update({ where: { id: period.id }, data: range })
+        : await tx.accountingPeriod.create({ data: { businessId, ...range, status: PeriodStatus.OPEN } });
+      const updated = await tx.business.update({ where: { id: businessId }, data: { fiscalYearStartMonth, fiscalYearStartDay } });
+      await tx.auditLog.create({ data: { organizationId: business.organizationId, businessId, userId,
+        action: 'CLIENT_FISCAL_CALENDAR_UPDATED', entityType: 'Business', entityId: businessId,
+        beforeJson: this.jsonSafe({ fiscalYearStartMonth: business.fiscalYearStartMonth, fiscalYearStartDay: business.fiscalYearStartDay, period }),
+        afterJson: this.jsonSafe({ fiscalYearStartMonth, fiscalYearStartDay, period: updatedPeriod, reason: dto.reason || 'Fiscal calendar corrected.' }) } });
+      await tx.periodCloseLog.create({ data: { businessId, accountingPeriodId: updatedPeriod.id, performedById: userId,
+        action: period ? 'PERIOD_CALENDAR_CORRECTED' : 'PERIOD_CREATED', ...(period ? { beforeJson: this.jsonSafe(period) } : {}), afterJson: this.jsonSafe(updatedPeriod) } });
+      return { message: 'Fiscal calendar saved without moving existing entries.', business: updated, currentPeriod: this.serializePeriod(updatedPeriod) };
     });
+  }
 
-    await this.prisma.auditLog.create({
-      data: {
-        organizationId: access.business.organizationId,
-        businessId,
-        userId,
-        action: 'CLIENT_FISCAL_CALENDAR_UPDATED',
-        entityType: 'Business',
-        entityId: businessId,
-        beforeJson: before,
-        afterJson: {
-          fiscalYearStartMonth,
-          fiscalYearStartDay,
-          reason: dto.reason || 'Fiscal calendar updated from Periods page.',
-        },
-      },
+  async createHistoricalPeriod(userId: string, businessId: string, year: number) {
+    const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
+    if (!access.firmMembership) throw new ForbiddenException('Only firm users can create historical periods.');
+    if (!Number.isInteger(year) || year < 1900 || year > new Date().getUTCFullYear()) throw new BadRequestException('Invalid fiscal start year.');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${businessId} FOR UPDATE`;
+      const business = await tx.business.findUniqueOrThrow({ where: { id: businessId } });
+      const month = business.fiscalYearStartMonth || 7;
+      const day = business.fiscalYearStartDay || 1;
+      const range = this.periodRangeForDate(this.safeUtcDate(year, month, day), month, day);
+      if (range.endDate >= new Date()) throw new BadRequestException('Select a completed historical fiscal year.');
+      const exact = await tx.accountingPeriod.findFirst({ where: { businessId, startDate: range.startDate, endDate: range.endDate } });
+      if (exact) return { message: 'Historical period already exists.', period: this.serializePeriod(exact) };
+      const overlap = await tx.accountingPeriod.count({ where: { businessId, startDate: { lte: range.endDate }, endDate: { gte: range.startDate } } });
+      if (overlap) throw new BadRequestException('Historical year overlaps an existing period.');
+      const period = await tx.accountingPeriod.create({ data: { businessId, ...range, status: PeriodStatus.AUTO_CLOSED, autoClosedAt: new Date(), closedAt: new Date() } });
+      await tx.periodCloseLog.create({ data: { businessId, accountingPeriodId: period.id, performedById: userId, action: 'HISTORICAL_PERIOD_CREATED', afterJson: this.jsonSafe(period) } });
+      return { message: 'Historical year created closed. Authorized reopening is required before posting.', period: this.serializePeriod(period) };
     });
-
-    const ensured = await this.ensureCurrentPeriod(userId, businessId);
-
-    return {
-      message: 'Fiscal calendar updated and current accounting period checked.',
-      business: updated,
-      currentPeriod: ensured.currentPeriod,
-      autoCloseResult: ensured.autoCloseResult,
-      openingRepairResult: ensured.openingRepairResult,
-    };
   }
 
   async ensureCurrentPeriod(userId: string, businessId: string) {
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
-    const business = access.business as Business;
-
-    const range = this.periodRangeForDate(
-      new Date(),
-      business.fiscalYearStartMonth || 7,
-      business.fiscalYearStartDay || 1,
-    );
-
-    let currentPeriod = await this.prisma.accountingPeriod.findFirst({
-      where: {
-        businessId,
-        startDate: range.startDate,
-        endDate: range.endDate,
-      },
-    });
-
-    if (!currentPeriod) {
-      currentPeriod = await this.prisma.accountingPeriod.create({
-        data: {
-          businessId,
-          label: range.label,
-          startDate: range.startDate,
-          endDate: range.endDate,
-          status: PeriodStatus.OPEN,
-        },
-      });
-
-      await this.prisma.periodCloseLog.create({
-        data: {
-          businessId,
-          accountingPeriodId: currentPeriod.id,
-          action: 'PERIOD_CREATED',
-          performedById: userId,
-          afterJson: this.jsonSafe({
-            label: currentPeriod.label,
-            startDate: currentPeriod.startDate,
-            endDate: currentPeriod.endDate,
-            status: currentPeriod.status,
-          }),
-        },
-      });
-    }
-
-    const autoCloseResult = await this.autoClosePreviousPeriods(
-      userId,
-      businessId,
-      currentPeriod.startDate,
-    );
-
-    const openingRepairResult = await this.repairOpeningBalances(
-      userId,
-      businessId,
-      currentPeriod.id,
-      true,
-    );
-
-    return {
-      message: 'Current period checked.',
-      currentPeriod: this.serializePeriod(currentPeriod),
-      autoCloseResult,
-      openingRepairResult,
-    };
+    const currentPeriod = await this.getOrCreatePeriodForDate(userId, access.business as Business, new Date());
+    const autoCloseResult = await this.autoClosePreviousPeriods(userId, businessId, currentPeriod.startDate);
+    const openingRepairResult = await this.repairOpeningBalances(userId, businessId, currentPeriod.id, true);
+    return { message: 'Current period checked.', currentPeriod: this.serializePeriod(currentPeriod), autoCloseResult, openingRepairResult };
   }
 
   async ensurePostingAllowed(userId: string, businessId: string, entryDateInput?: Date | string) {
@@ -459,6 +434,11 @@ export class PeriodsService {
     const narration = dto.narration?.trim() || `Opening balances entered manually for ${period.label}.`;
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "AccountingPeriod" WHERE "id" = ${period.id} FOR UPDATE`;
+      const fresh = await tx.accountingPeriod.findUniqueOrThrow({ where: { id: period.id } });
+      if (fresh.startDate.getTime() !== period.startDate.getTime() || ![PeriodStatus.OPEN, PeriodStatus.REOPENED].some(status => status === fresh.status)) {
+        throw new BadRequestException('Period changed. Reload before saving opening balances.');
+      }
       const beforeBalances = await tx.openingBalance.findMany({
         where: { businessId, accountingPeriodId: period.id },
       });
@@ -663,6 +643,13 @@ export class PeriodsService {
       throw new NotFoundException('Client business not found.');
     }
 
+    if (period.status !== PeriodStatus.OPEN && period.status !== PeriodStatus.REOPENED) {
+      if (silent) return { message: 'Opening repair skipped for a closed period.' };
+      throw new BadRequestException('Opening repair is not allowed in a closed period.');
+    }
+    const manual = await this.prisma.journalEntry.findFirst({ where: { businessId, accountingPeriodId: period.id, sourceType: 'opening_balance', isSystemGenerated: false } });
+    if (manual) return { message: 'Manual opening balances preserved.' };
+
     const calculation = await this.calculateOpeningRows(business, period.startDate);
 
     if (!calculation.isBalanced && !silent) {
@@ -679,6 +666,13 @@ export class PeriodsService {
     }
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "AccountingPeriod" WHERE "id" = ${period.id} FOR UPDATE`;
+      const fresh = await tx.accountingPeriod.findUniqueOrThrow({ where: { id: period.id } });
+      if (fresh.startDate.getTime() !== period.startDate.getTime() || ![PeriodStatus.OPEN, PeriodStatus.REOPENED].some(status => status === fresh.status)) {
+        throw new BadRequestException('Period changed during opening balance calculation. Review and retry.');
+      }
+      const manualNow = await tx.journalEntry.findFirst({ where: { businessId, accountingPeriodId: period.id, sourceType: 'opening_balance', isSystemGenerated: false } });
+      if (manualNow) throw new BadRequestException('Manual opening balances are present; automatic repair will not replace them.');
       await tx.openingBalance.deleteMany({
         where: { accountingPeriodId: period.id },
       });
@@ -789,6 +783,8 @@ export class PeriodsService {
     if (!period) {
       throw new NotFoundException('Accounting period not found.');
     }
+
+    if (period.status === PeriodStatus.FINAL_CLOSED) throw new BadRequestException('Final-closed periods cannot be reopened.');
 
     if (period.status === PeriodStatus.OPEN || period.status === PeriodStatus.REOPENED) {
       throw new BadRequestException('This period is already open/reopened.');
@@ -1253,61 +1249,26 @@ export class PeriodsService {
   }
 
   private async getOrCreatePeriodForDate(userId: string, business: Business, entryDate: Date) {
-    const todayRange = this.periodRangeForDate(
-      new Date(),
-      business.fiscalYearStartMonth || 7,
-      business.fiscalYearStartDay || 1,
-    );
-
-    const entryRange = this.periodRangeForDate(
-      entryDate,
-      business.fiscalYearStartMonth || 7,
-      business.fiscalYearStartDay || 1,
-    );
-
-    let period = await this.prisma.accountingPeriod.findFirst({
-      where: {
-        businessId: business.id,
-        startDate: entryRange.startDate,
-        endDate: entryRange.endDate,
-      },
-    });
-
-    if (period) {
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize period creation/calendar changes for this business; refresh configuration under lock.
+      await tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${business.id} FOR UPDATE`;
+      const fresh = await tx.business.findUniqueOrThrow({ where: { id: business.id } });
+      const containing = await tx.accountingPeriod.findMany({ where: { businessId: business.id,
+        startDate: { lte: entryDate }, endDate: { gte: entryDate } } });
+      if (containing.length > 1) throw new BadRequestException('Entry date matches overlapping periods. Review the accounting calendar.');
+      if (containing.length === 1) return containing[0];
+      const todayRange = this.periodRangeForDate(new Date(), fresh.fiscalYearStartMonth || 7, fresh.fiscalYearStartDay || 1);
+      const entryRange = this.periodRangeForDate(entryDate, fresh.fiscalYearStartMonth || 7, fresh.fiscalYearStartDay || 1);
+      const overlap = await tx.accountingPeriod.count({ where: { businessId: business.id,
+        startDate: { lte: entryRange.endDate }, endDate: { gte: entryRange.startDate } } });
+      if (overlap) throw new BadRequestException('The requested fiscal year overlaps an existing period.');
+      const past = entryRange.endDate < todayRange.startDate;
+      const period = await tx.accountingPeriod.create({ data: { businessId: business.id, ...entryRange,
+        status: past ? PeriodStatus.AUTO_CLOSED : PeriodStatus.OPEN, autoClosedAt: past ? new Date() : null, closedAt: past ? new Date() : null } });
+      await tx.periodCloseLog.create({ data: { businessId: business.id, accountingPeriodId: period.id, performedById: userId,
+        action: past ? 'PAST_PERIOD_CREATED_AS_AUTO_CLOSED' : 'PERIOD_CREATED_FOR_ENTRY_DATE', afterJson: this.jsonSafe(period) } });
       return period;
-    }
-
-    const isPastPeriod = entryRange.endDate < todayRange.startDate;
-    const initialStatus = isPastPeriod ? PeriodStatus.AUTO_CLOSED : PeriodStatus.OPEN;
-
-    period = await this.prisma.accountingPeriod.create({
-      data: {
-        businessId: business.id,
-        label: entryRange.label,
-        startDate: entryRange.startDate,
-        endDate: entryRange.endDate,
-        status: initialStatus,
-        autoClosedAt: isPastPeriod ? new Date() : null,
-        closedAt: isPastPeriod ? new Date() : null,
-      },
     });
-
-    await this.prisma.periodCloseLog.create({
-      data: {
-        businessId: business.id,
-        accountingPeriodId: period.id,
-        action: isPastPeriod ? 'PAST_PERIOD_CREATED_AS_AUTO_CLOSED' : 'PERIOD_CREATED_FOR_ENTRY_DATE',
-        performedById: userId,
-        afterJson: this.jsonSafe({
-          label: period.label,
-          startDate: period.startDate,
-          endDate: period.endDate,
-          status: period.status,
-        }),
-      },
-    });
-
-    return period;
   }
 
   private async autoClosePreviousPeriods(
@@ -1330,7 +1291,7 @@ export class PeriodsService {
           lt: currentPeriodStartDate,
         },
         status: {
-          in: [PeriodStatus.OPEN, PeriodStatus.REOPENED],
+          in: [PeriodStatus.OPEN],
         },
       },
     });
