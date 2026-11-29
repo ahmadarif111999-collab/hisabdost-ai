@@ -50,6 +50,77 @@ export class PeriodsService {
     private readonly businesses: BusinessesService,
   ) {}
 
+  private overlappingPairs<T extends { id: string; startDate: Date; endDate: Date }>(periods: T[]) {
+    const pairs: Array<{ firstId: string; secondId: string }> = [];
+    for (let i = 0; i < periods.length; i++) {
+      for (let j = i + 1; j < periods.length; j++) {
+        if (periods[i].startDate <= periods[j].endDate && periods[j].startDate <= periods[i].endDate) {
+          pairs.push({ firstId: periods[i].id, secondId: periods[j].id });
+        }
+      }
+    }
+    return pairs;
+  }
+
+  async calendarConflicts(userId: string, businessId: string) {
+    const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
+    const periods = await this.prisma.accountingPeriod.findMany({ where: { businessId },
+      orderBy: { startDate: 'asc' }, include: { _count: { select: { journalEntries: true, openingBalances: true } } } });
+    const conflicts = this.overlappingPairs(periods);
+    const affected = new Set(conflicts.flatMap(p => [p.firstId, p.secondId]));
+    return { businessName: access.business.name, conflicts, canCorrect: !!access.firmMembership,
+      periods: periods.filter(p => affected.has(p.id)).map(p => ({
+        ...this.serializePeriod(p), journalCount: p._count.journalEntries, openingBalancesCount: p._count.openingBalances,
+        // An end-only trim cannot move the opening date. Never propose deletion or a guessed replacement period.
+        proposedEnd: (() => {
+          const next = periods.find(q => q.id !== p.id && q.startDate > p.startDate && q.startDate <= p.endDate);
+          if (!next || p.status !== PeriodStatus.OPEN || p.closedAt || p.reopenedAt || p.finalizedAt) return null;
+          const end = new Date(next.startDate.getTime() - 1);
+          return periods.some(q => q.id !== p.id && q.startDate <= end && q.endDate >= p.startDate) ? null : end.toISOString();
+        })(),
+      })) };
+  }
+
+  private async assertNoCalendarConflicts(businessId: string) {
+    const periods = await this.prisma.accountingPeriod.findMany({ where: { businessId }, select: { id: true, startDate: true, endDate: true } });
+    if (this.overlappingPairs(periods).length) throw new BadRequestException('Accounting calendar contains overlapping periods. Open Accounting Periods to review the conflicts before posting or changing balances.');
+  }
+
+  async trimConflictingPeriod(userId: string, businessId: string, periodId: string, dto: { expectedEnd: string; proposedEnd: string; reason: string }) {
+    const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
+    if (!access.firmMembership) throw new ForbiddenException('Only firm users can correct accounting periods.');
+    const reason = typeof dto.reason === 'string' ? dto.reason.trim() : '';
+    if (!reason || reason.length > 500) throw new BadRequestException('A reason of 1–500 characters is required.');
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${businessId} FOR UPDATE`;
+      const periods = await tx.accountingPeriod.findMany({ where: { businessId }, orderBy: { startDate: 'asc' } });
+      const period = periods.find(p => p.id === periodId);
+      if (!period) throw new NotFoundException('Accounting period not found.');
+      await tx.$queryRaw`SELECT "id" FROM "AccountingPeriod" WHERE "id" = ${periodId} FOR UPDATE`;
+      const fresh = await tx.accountingPeriod.findUniqueOrThrow({ where: { id: periodId } });
+      if (fresh.status !== PeriodStatus.OPEN || fresh.closedAt || fresh.reopenedAt || fresh.finalizedAt || fresh.autoClosedAt) throw new BadRequestException('Only an unclosed, never-reopened open period can be trimmed.');
+      if (fresh.endDate.toISOString() !== dto.expectedEnd) throw new BadRequestException('Period changed. Reload and review again.');
+      const next = periods.find(q => q.id !== periodId && q.startDate > fresh.startDate && q.startDate <= fresh.endDate);
+      if (!next) throw new BadRequestException('No safe end-date trim is available. Manual review is required.');
+      const endDate = new Date(next.startDate.getTime() - 1);
+      if (endDate.toISOString() !== dto.proposedEnd || endDate < fresh.startDate || periods.some(q => q.id !== periodId && q.startDate <= endDate && q.endDate >= fresh.startDate)) throw new BadRequestException('The suggested correction is stale or still overlaps another period.');
+      // Preserve all existing records. Refuse any change that would exclude a linked journal or leave a foreign/unassigned journal in the retained dates.
+      const excluded = await tx.journalEntry.count({ where: { accountingPeriodId: periodId, OR: [{ entryDate: { lt: fresh.startDate } }, { entryDate: { gt: endDate } }, { businessId: { not: businessId } }] } });
+      const ambiguous = await tx.journalEntry.count({ where: { businessId, entryDate: { gte: fresh.startDate, lte: endDate }, OR: [{ accountingPeriodId: null }, { accountingPeriodId: { not: periodId } }] } });
+      const closing = await tx.journalEntry.count({ where: { accountingPeriodId: periodId, OR: [{ isSystemGenerated: true }, { lockedAt: { not: null } }] } });
+      const openings = await tx.openingBalance.count({ where: { accountingPeriodId: periodId } });
+      if (excluded || ambiguous || closing || openings) throw new BadRequestException('This correction would affect existing journal assignments, system/locked entries or opening balances. No changes made; manual accounting review is required.');
+      // The later period may have an opening journal based on the previous date ranges. Do not change its accounting basis automatically.
+      const laterOpenings = await tx.openingBalance.count({ where: { accountingPeriodId: next.id } });
+      const laterSystem = await tx.journalEntry.count({ where: { accountingPeriodId: next.id, sourceType: 'opening_balance' } });
+      if (laterOpenings || laterSystem) throw new BadRequestException('The later period has opening balances. Review the carry-forward before changing dates. No changes made.');
+      const updated = await tx.accountingPeriod.update({ where: { id: periodId }, data: { endDate, label: `Transition ${fresh.startDate.toISOString().slice(0, 10)} to ${endDate.toISOString().slice(0, 10)}` } });
+      await tx.periodCloseLog.create({ data: { businessId, accountingPeriodId: periodId, performedById: userId, action: 'PERIOD_OVERLAP_END_TRIMMED', reason, beforeJson: this.jsonSafe(fresh), afterJson: this.jsonSafe(updated) } });
+      await tx.auditLog.create({ data: { organizationId: access.business.organizationId, businessId, userId, action: 'PERIOD_OVERLAP_END_TRIMMED', entityType: 'AccountingPeriod', entityId: periodId, beforeJson: this.jsonSafe(fresh), afterJson: this.jsonSafe({ period: updated, reason }) } });
+      return { message: 'Period end corrected. No journals, opening balances or references were moved or deleted.', period: this.serializePeriod(updated) };
+    });
+  }
+
   async dashboard(userId: string, businessId: string) {
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
     const ensured = await this.ensureCurrentPeriod(userId, businessId);
@@ -185,6 +256,7 @@ export class PeriodsService {
 
   async ensureCurrentPeriod(userId: string, businessId: string) {
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
+    await this.assertNoCalendarConflicts(businessId);
     const currentPeriod = await this.getOrCreatePeriodForDate(userId, access.business as Business, new Date());
     const autoCloseResult = await this.autoClosePreviousPeriods(userId, businessId, currentPeriod.startDate);
     const openingRepairResult = await this.repairOpeningBalances(userId, businessId, currentPeriod.id, true);
@@ -377,6 +449,7 @@ export class PeriodsService {
     if (!access.firmMembership) {
       throw new ForbiddenException('Only ProBiz firm users can save opening balances.');
     }
+    await this.assertNoCalendarConflicts(businessId);
 
     const period = await this.prisma.accountingPeriod.findFirst({
       where: { id: periodId, businessId },
@@ -556,6 +629,8 @@ export class PeriodsService {
 
   async yearEndClosePeriod(userId: string, businessId: string, periodId: string, reason?: string) {
     await this.assertAhmad(userId);
+    await this.businesses.getUserAccessForBusiness(userId, businessId);
+    await this.assertNoCalendarConflicts(businessId);
 
     const business = await this.prisma.business.findFirst({
       where: { id: businessId },
@@ -626,6 +701,7 @@ export class PeriodsService {
     silent = false,
   ) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
+    await this.assertNoCalendarConflicts(businessId);
 
     const period = await this.prisma.accountingPeriod.findFirst({
       where: { id: periodId, businessId },
@@ -771,6 +847,8 @@ export class PeriodsService {
 
   async reopenPeriod(userId: string, businessId: string, periodId: string, reason?: string) {
     await this.assertAhmad(userId);
+    await this.businesses.getUserAccessForBusiness(userId, businessId);
+    await this.assertNoCalendarConflicts(businessId);
 
     if (!reason || !reason.trim()) {
       throw new BadRequestException('Reason is required to reopen a previous period.');
@@ -821,6 +899,8 @@ export class PeriodsService {
 
   async finalClosePeriod(userId: string, businessId: string, periodId: string, reason?: string) {
     await this.assertAhmad(userId);
+    await this.businesses.getUserAccessForBusiness(userId, businessId);
+    await this.assertNoCalendarConflicts(businessId);
 
     const business = await this.prisma.business.findFirst({
       where: { id: businessId },

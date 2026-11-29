@@ -19,6 +19,9 @@ type Period = {
   openingBalancesCount?: number;
 };
 
+type ConflictPeriod = Period & { startDate: string; endDate: string; journalCount: number; proposedEnd: string | null };
+type CalendarConflicts = { businessName: string; canCorrect: boolean; conflicts: Array<{ firstId: string; secondId: string }>; periods: ConflictPeriod[] };
+
 type OpeningSummary = {
   count: number;
   totalDebit: number;
@@ -76,6 +79,8 @@ function money(value: number) {
 
 export default function PeriodsPage() {
   const [data, setData] = useState<Dashboard | null>(null);
+  const [conflicts, setConflicts] = useState<CalendarConflicts | null>(null);
+  const [correcting, setCorrecting] = useState(false);
   const [month, setMonth] = useState('7');
   const [day, setDay] = useState('1');
   const [reason, setReason] = useState('');
@@ -94,7 +99,12 @@ export default function PeriodsPage() {
     setError('');
 
     try {
+      const review = await api<CalendarConflicts>(`/periods/businesses/${businessId}/calendar-conflicts`);
+      if (getBusinessId() !== businessId) return;
+      setConflicts(review);
+      if (review.conflicts.length) { setData(null); return; }
       const dashboard = await api<Dashboard>(`/periods/businesses/${businessId}/dashboard`);
+      if (getBusinessId() !== businessId) return;
       setData(dashboard);
       setMonth(String(dashboard.business.fiscalYearStartMonth || 7));
       setDay(String(dashboard.business.fiscalYearStartDay || 1));
@@ -108,6 +118,19 @@ export default function PeriodsPage() {
   useEffect(() => {
     load();
   }, []);
+
+  async function trimConflict(period: ConflictPeriod) {
+    const businessId = getBusinessId();
+    if (!businessId || !period.proposedEnd || correcting) return;
+    const reason = window.prompt(`Correct ${period.label} end date from ${period.endDate.slice(0,10)} to ${period.proposedEnd.slice(0,10)}? This creates a transition period. Enter an accounting reason to confirm.`);
+    if (!reason?.trim() || getBusinessId() !== businessId) return;
+    setCorrecting(true); setError(''); setMessage('');
+    try {
+      const result = await api<{ message: string }>(`/periods/businesses/${businessId}/periods/${period.id}/trim-conflict`, { method: 'PATCH', body: JSON.stringify({ expectedEnd: period.endDate, proposedEnd: period.proposedEnd, reason }) });
+      if (getBusinessId() === businessId) { setMessage(result.message); await load(); }
+    } catch (err) { if (getBusinessId() === businessId) setError(err instanceof Error ? err.message : 'Correction rejected'); }
+    finally { setCorrecting(false); }
+  }
 
   async function saveCalendar(e: FormEvent) {
     e.preventDefault();
@@ -327,7 +350,17 @@ export default function PeriodsPage() {
             </div>
           )}
 
-          {data && (
+          {conflicts && conflicts.conflicts.length > 0 && (
+            <Card>
+              <h2 className="text-xl font-bold text-slate-900">Accounting calendar conflicts — {conflicts.businessName}</h2>
+              <p className="mt-2 text-sm text-amber-800">Posting, opening balance changes and period closing are blocked while overlaps exist. Review the dates below. Nothing is corrected automatically.</p>
+              <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-3">Period</th><th className="p-3">Dates (UTC)</th><th className="p-3">Status</th><th className="p-3">Journals</th><th className="p-3">Opening rows</th><th className="p-3">Correction</th></tr></thead><tbody>
+                {conflicts.periods.map(p => <tr key={p.id} className="border-t border-slate-200"><td className="p-3 font-semibold">{p.label}</td><td className="p-3">{p.startDate.slice(0,10)} – {p.endDate.slice(0,10)}</td><td className="p-3"><StatusBadge status={p.status}/></td><td className="p-3">{p.journalCount}</td><td className="p-3">{p.openingBalancesCount}</td><td className="p-3">{conflicts.canCorrect && p.proposedEnd ? <Button disabled={correcting} onClick={()=>trimConflict(p)}>Review end-date correction to {p.proposedEnd.slice(0,10)}</Button> : <span className="text-slate-500">Manual review required</span>}</td></tr>)}
+              </tbody></table></div>
+              <p className="mt-3 text-xs text-slate-500">A suggested end date is not a guarantee of safety. The server checks linked journals, opening balances and period status again before saving. If blocked, retain all records and arrange an individual reconciliation.</p>
+            </Card>
+          )}
+          {data && !conflicts?.conflicts.length && (
             <>
               <div className="grid gap-4 md:grid-cols-4">
                 <Metric label="Client" value={data.business.name} />
