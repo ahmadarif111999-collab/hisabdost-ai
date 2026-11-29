@@ -1,3 +1,4 @@
+import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { AccountType } from '@prisma/client';
 import { BusinessesService } from '../businesses/businesses.service';
@@ -164,12 +165,12 @@ export class AccountingReportingService {
 
     const rows = balances
       .filter((row) => row.type === 'INCOME' || row.type === 'EXPENSE')
-      .filter((row) => row.periodAmount !== 0 || filters.includeZeroBalances)
+      .filter((row) => row.performanceAmount !== 0 || filters.includeZeroBalances)
       .map((row) => ({
         code: row.code,
         account: row.name,
         type: row.type,
-        amount: row.type === 'INCOME' ? row.periodAmount : Math.abs(row.periodAmount),
+        amount: row.performanceAmount,
       }));
 
     const totalIncome = rows
@@ -223,17 +224,12 @@ export class AccountingReportingService {
         side: normalBalanceLabel(row.type, row.closingBalance),
       }));
 
-    const totalAssets = rows
-      .filter((row) => row.type === 'ASSET')
-      .reduce((sum, row) => sum + row.balance, 0);
+    const unclosedProfit = balances.reduce((sum, row) => sum + (row.type === 'INCOME' ? row.closingBalance : row.type === 'EXPENSE' ? -row.closingBalance : 0), 0);
+    if (Math.abs(unclosedProfit) >= 0.01) rows.push({ code: 'PL', account: 'Unclosed profit / loss', type: AccountType.EQUITY, balance: Math.abs(unclosedProfit), side: normalBalanceLabel(AccountType.EQUITY, unclosedProfit) });
 
-    const totalLiabilities = rows
-      .filter((row) => row.type === 'LIABILITY')
-      .reduce((sum, row) => sum + row.balance, 0);
-
-    const totalEquity = rows
-      .filter((row) => row.type === 'EQUITY')
-      .reduce((sum, row) => sum + row.balance, 0);
+    const totalAssets = balances.filter(row => row.type === 'ASSET').reduce((sum, row) => sum + row.closingBalance, 0);
+    const totalLiabilities = balances.filter(row => row.type === 'LIABILITY').reduce((sum, row) => sum + row.closingBalance, 0);
+    const totalEquity = balances.filter(row => row.type === 'EQUITY').reduce((sum, row) => sum + row.closingBalance, 0) + unclosedProfit;
 
     return this.basePreview({
       reportType: 'balance-sheet',
@@ -713,7 +709,7 @@ export class AccountingReportingService {
           businessId,
         },
         journalEntry: {
-          status: 'POSTED',
+          ...balanceJournalFilter,
           entryDate: {
             lte: end,
           },
@@ -756,6 +752,8 @@ export class AccountingReportingService {
         periodDebit,
         periodCredit,
         periodAmount,
+        performanceAmount: periodLines.filter(line => line.journalEntry.sourceType !== 'year_end_close')
+          .reduce((sum, line) => sum + this.signedAmount(account.type, Number(line.debit), Number(line.credit)), 0),
         closingBalance: openingBalance + periodAmount,
       };
     });
@@ -776,7 +774,7 @@ export class AccountingReportingService {
         accountId,
         journalEntry: {
           businessId,
-          status: 'POSTED',
+          ...balanceJournalFilter,
           entryDate: {
             lt: start,
           },
@@ -795,7 +793,7 @@ export class AccountingReportingService {
         accountId,
         journalEntry: {
           businessId,
-          status: 'POSTED',
+          ...balanceJournalFilter,
           entryDate: {
             gte: start,
             lte: end,

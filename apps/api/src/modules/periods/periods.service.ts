@@ -1,3 +1,4 @@
+import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import {
   BadRequestException,
   ForbiddenException,
@@ -749,8 +750,22 @@ export class PeriodsService {
       }
       const manualNow = await tx.journalEntry.findFirst({ where: { businessId, accountingPeriodId: period.id, sourceType: 'opening_balance', isSystemGenerated: false } });
       if (manualNow) throw new BadRequestException('Manual opening balances are present; automatic repair will not replace them.');
+      const sourceId = `period:${period.id}`;
+      const existingEntry = await tx.journalEntry.findFirst({
+        where: { businessId, sourceType: 'opening_balance', sourceId }, include: { lines: true },
+      });
+      const existingRows = await tx.openingBalance.findMany({ where: { businessId, accountingPeriodId: period.id } });
+      const matches = (rows: Array<{ accountId: string; debit: { toString(): string }; credit: { toString(): string } }>) =>
+        rows.length === calculation.rows.length && calculation.rows.every(expected => rows.some(row =>
+          row.accountId === expected.accountId && Number(row.debit.toString()) === expected.debit && Number(row.credit.toString()) === expected.credit));
+      if ((!existingEntry && !calculation.rows.length && !existingRows.length) ||
+          (existingEntry?.isSystemGenerated && existingEntry.status === 'POSTED' && existingEntry.accountingPeriodId === period.id &&
+           existingEntry.entryDate.getTime() === period.startDate.getTime() && matches(existingEntry.lines) && matches(existingRows))) return;
+      if (existingEntry?.lockedAt || (existingEntry && !existingEntry.isSystemGenerated)) {
+        throw new BadRequestException('Protected opening journal differs from calculated balances. Manual review is required.');
+      }
       await tx.openingBalance.deleteMany({
-        where: { accountingPeriodId: period.id },
+        where: { businessId, accountingPeriodId: period.id },
       });
 
       if (calculation.rows.length) {
@@ -766,11 +781,6 @@ export class PeriodsService {
           })),
         });
       }
-
-      const sourceId = `period:${period.id}`;
-      const existingEntry = await tx.journalEntry.findFirst({
-        where: { businessId, sourceType: 'opening_balance', sourceId },
-      });
 
       if (!calculation.rows.length) {
         if (existingEntry) {
@@ -991,6 +1001,11 @@ export class PeriodsService {
     const narration = `Year-end close for ${period.label}. ${reason}`;
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "AccountingPeriod" WHERE "id" = ${period.id} FOR UPDATE`;
+      const fresh = await tx.accountingPeriod.findUniqueOrThrow({ where: { id: period.id } });
+      if (fresh.businessId !== business.id || fresh.startDate.getTime() !== period.startDate.getTime() || fresh.endDate.getTime() !== period.endDate.getTime() || fresh.status === PeriodStatus.FINAL_CLOSED) {
+        throw new BadRequestException('Period changed during year-end closing. Review and retry.');
+      }
       const existingEntry = await tx.journalEntry.findFirst({
         where: {
           businessId: business.id,
@@ -1103,7 +1118,7 @@ export class PeriodsService {
         },
         journalEntry: {
           businessId: business.id,
-          status: 'POSTED',
+          ...balanceJournalFilter,
           entryDate: {
             gte: period.startDate,
             lte: period.endDate,
@@ -1455,7 +1470,7 @@ export class PeriodsService {
           businessId: business.id,
         },
         journalEntry: {
-          status: 'POSTED',
+          ...balanceJournalFilter,
           entryDate: {
             lt: startDate,
           },
