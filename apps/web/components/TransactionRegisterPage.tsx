@@ -513,9 +513,9 @@ export function TransactionRegisterPage({
     <AppShell>
       <ClientRequired>
         <div className="mx-auto max-w-[1600px] space-y-6 px-4 py-8">
-          <section className="flex flex-col justify-between gap-4 rounded-3xl bg-slate-950 p-6 text-white shadow-sm lg:flex-row lg:items-center">
+          <section className="flex flex-col justify-between gap-4 hd-register-heading lg:flex-row lg:items-center">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+              <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
                 Client transaction
                 history
               </p>
@@ -524,7 +524,7 @@ export function TransactionRegisterPage({
                 {title}
               </h1>
 
-              <p className="mt-2 max-w-3xl text-sm text-slate-300">
+              <p className="mt-2 max-w-3xl text-sm text-slate-600">
                 Review permanent{' '}
                 {prefix}{' '}
                 references, linked JE
@@ -545,7 +545,7 @@ export function TransactionRegisterPage({
                     ? '/purchases'
                     : '/expenses'
                 }
-                className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white hover:bg-white/15"
+                className="hd-register-action"
               >
                 Open{' '}
                 {isExpense
@@ -555,7 +555,7 @@ export function TransactionRegisterPage({
 
               <Link
                 href="/transactions"
-                className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white hover:bg-white/15"
+                className="hd-register-action"
               >
                 New transaction
               </Link>
@@ -995,8 +995,8 @@ export function TransactionRegisterPage({
                 …
               </div>
             ) : rows.length ? (
-              <div className="mt-4 overflow-x-auto">
-                <table className="min-w-[1500px] w-full border-separate border-spacing-0 text-sm">
+              <div className="mt-4 hd-register-scroll">
+                <table className="hd-register-table min-w-[1500px] w-full border-separate border-spacing-0 text-sm">
                   <thead>
                     <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                       {[

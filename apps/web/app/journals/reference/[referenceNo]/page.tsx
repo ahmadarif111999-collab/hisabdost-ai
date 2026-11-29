@@ -4,6 +4,7 @@ import Link from 'next/link';
 
 import {
   useParams,
+  useSearchParams,
 } from 'next/navigation';
 
 import {
@@ -213,6 +214,8 @@ export default function JournalReferencePage() {
       referenceNo: string;
     }>();
 
+  const pendingEntryId = useSearchParams().get('entryId') || '';
+
   const referenceNo =
     useMemo(
       () =>
@@ -257,6 +260,8 @@ export default function JournalReferencePage() {
       false;
 
     async function load() {
+      setEntry(null);
+      setResolution(null);
       const businessId =
         getBusinessId();
 
@@ -275,9 +280,7 @@ export default function JournalReferencePage() {
       }
 
       if (
-        !/^JE-\d{4}-\d{6}$/.test(
-          referenceNo,
-        )
+        !/^JE-\d{4}-\d{6}$/.test(referenceNo) && !(referenceNo === 'JE-PENDING' && pendingEntryId)
       ) {
         if (!cancelled) {
           setError(
@@ -299,30 +302,22 @@ export default function JournalReferencePage() {
       setError('');
 
       try {
-        const resolved =
-          await api<ReferenceResolution>(
-            `/references/businesses/${businessId}/resolve/${encodeURIComponent(
-              referenceNo,
-            )}`,
-          );
-
-        if (
-          resolved.entityType !==
-          'journal'
-        ) {
-          throw new Error(
-            `${referenceNo} is not a journal-entry reference.`,
-          );
+        let resolved: ReferenceResolution | null = null;
+        let entryId = pendingEntryId;
+        if (referenceNo !== 'JE-PENDING') {
+          resolved = await api<ReferenceResolution>(`/references/businesses/${businessId}/resolve/${encodeURIComponent(referenceNo)}`);
+          if (resolved.entityType !== 'journal') throw new Error(`${referenceNo} is not a journal-entry reference.`);
+          entryId = resolved.internalEntityId;
         }
 
         const detail =
           await api<JournalEntry>(
             `/accounting/businesses/${businessId}/views/journal-entries/${encodeURIComponent(
-              resolved.internalEntityId,
+              entryId,
             )}`,
           );
 
-        if (!cancelled) {
+        if (!cancelled && getBusinessId() === businessId) {
           setResolution(
             resolved,
           );
@@ -381,6 +376,7 @@ export default function JournalReferencePage() {
     };
   }, [
     referenceNo,
+    pendingEntryId,
   ]);
 
   const sourceRoute =
@@ -392,19 +388,18 @@ export default function JournalReferencePage() {
     <AppShell>
       <ClientRequired title="Select a client to open this journal reference">
         <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-          <section className="flex flex-col justify-between gap-4 rounded-3xl bg-slate-950 p-6 text-white shadow-sm md:flex-row md:items-start">
+          <section className="flex flex-col justify-between gap-4 hd-register-heading md:flex-row md:items-start">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+              <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
                 Journal
                 drill-down
               </p>
 
               <h1 className="mt-2 font-mono text-2xl font-bold sm:text-3xl">
-                {referenceNo ||
-                  'Journal reference'}
+                {entry?.entryNo || (referenceNo === 'JE-PENDING' ? 'Journal entry' : referenceNo || 'Journal reference')}
               </h1>
 
-              <p className="mt-2 max-w-2xl text-sm text-slate-300">
+              <p className="mt-2 max-w-2xl text-sm text-slate-600">
                 Permanent
                 journal
                 reference view
@@ -421,7 +416,7 @@ export default function JournalReferencePage() {
 
             <Link
               href="/journals"
-              className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-center text-sm font-semibold text-white hover:bg-white/15"
+              className="hd-register-action"
             >
               ← Back to
               Journals

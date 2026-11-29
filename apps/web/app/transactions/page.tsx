@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { ClientRequired } from '@/components/ClientRequired';
+import { AccountSelector } from '@/components/AccountSelector';
 import {
   Card,
   Input,
@@ -652,46 +653,7 @@ export default function TransactionsPage() {
 
               {accountOptions.length >
                 0 && (
-                <Select
-                  value={
-                    accountCode
-                  }
-                  onChange={(
-                    event,
-                  ) =>
-                    setAccountCode(
-                      event.target
-                        .value,
-                    )
-                  }
-                  disabled={busy}
-                >
-                  <option value="">
-                    Default account
-                    head
-                  </option>
-
-                  {accountOptions.map(
-                    (account) => (
-                      <option
-                        key={
-                          account.id
-                        }
-                        value={
-                          account.code
-                        }
-                      >
-                        {
-                          account.code
-                        }{' '}
-                        —{' '}
-                        {
-                          account.name
-                        }
-                      </option>
-                    ),
-                  )}
-                </Select>
+                <AccountSelector key={type} accounts={accountOptions} value={accountCode} valueField="code" onChange={setAccountCode} emptyLabel="Default account head" disabled={busy} />
               )}
 
               <Input
