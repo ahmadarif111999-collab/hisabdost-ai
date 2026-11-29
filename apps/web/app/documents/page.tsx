@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 
 import {
   FormEvent,
@@ -126,6 +127,8 @@ const emptyManual: ManualFields = {
 };
 
 export default function DocumentsPage() {
+  const router = useRouter();
+  const queryKey = useSearchParams().toString();
   const [
     file,
     setFile,
@@ -405,7 +408,7 @@ export default function DocumentsPage() {
       requestVersion.current++;
       window.removeEventListener('pakbooks-business-changed', onBusinessChanged);
     };
-  }, []);
+  }, [queryKey]);
 
   function selectView(
     nextView: ViewMode,
@@ -434,20 +437,9 @@ export default function DocumentsPage() {
     const query =
       params.toString();
 
-    window.history.replaceState(
-      {},
-      '',
-      query
-        ? `/documents?${query}`
-        : '/documents',
-    );
-
-    setView(nextView);
-    setFirmScope(
-      keepFirmScope,
-    );
-
-    void load();
+    const target = query ? `/documents?${query}` : '/documents';
+    if (query === queryKey) { void load(); }
+    else { router.replace(target, { scroll: false }); }
   }
 
   function openClient(
@@ -461,14 +453,7 @@ export default function DocumentsPage() {
       item.businessId,
     );
 
-    window.dispatchEvent(
-      new Event(
-        'pakbooks-business-changed',
-      ),
-    );
-
-    window.location.href =
-      '/documents?missing=true';
+    router.push('/documents?missing=true');
   }
 
   function fillManualFrom(

@@ -1,748 +1,240 @@
 'use client';
 
 import Link from 'next/link';
-
-import {
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
-
-import {
-  usePathname,
-  useRouter,
-} from 'next/navigation';
-
-import {
-  api,
-  clearBusinessId,
-  clearToken,
-  getBusinessId,
-  getToken,
-  setBusinessId,
-} from '@/lib/api';
+import { usePathname, useRouter } from 'next/navigation';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { api, clearBusinessId, clearToken, getBusinessId, getToken, setBusinessId } from '@/lib/api';
 
 type Business = {
   id: string;
-
   name: string;
-
-  businessType?: string;
-
-  city?: string;
-
-  organization?: {
-    type: string;
-  };
+  fiscalYearStartMonth?: number;
+  fiscalYearStartDay?: number;
 };
-
-type NavItem = [
-  label: string,
-  href: string,
+type Session = { name?: string; memberships?: Array<{ organization?: { type?: string; name?: string } }> };
+type Workspace = { businesses: Business[]; businessId: string; selectedBusiness?: Business; firmAccess: boolean };
+type Item = { label: string; href: string };
+type Group = { title: string; items: Item[] };
+const item = (label: string, href: string): Item => ({ label, href });
+const firmGroups: Group[] = [
+  { title: 'Workspace', items: [item('Firm dashboard', '/firm'), item('Add client company', '/onboarding')] },
+  { title: 'Approvals', items: [item('AI approvals', '/approvals'), item('Report requests', '/report-requests')] },
+  { title: 'Documents', items: [item('Missing documents', '/documents?missing=true&scope=firm'), item('Document vault', '/documents')] },
+  { title: 'Setup', items: [item('Account library', '/account-library'), item('Users & access', '/accountant')] },
 ];
-
-type NavGroup = {
-  title: string;
-
-  items: NavItem[];
-};
-
-const navGroups: NavGroup[] = [
-  {
-    title: 'Firm',
-
-    items: [
-      [
-        'Firm Dashboard',
-        '/firm',
-      ],
-
-      [
-        'Approvals',
-        '/approvals',
-      ],
-
-      [
-        'Account Library',
-        '/account-library',
-      ],
-    ],
-  },
-
-  {
-    title: 'Client Books',
-
-    items: [
-      [
-        'Dashboard',
-        '/dashboard',
-      ],
-
-      [
-        'Periods',
-        '/periods',
-      ],
-
-      [
-        'Opening Balances',
-        '/opening-balances',
-      ],
-
-      [
-        'Transactions',
-        '/transactions',
-      ],
-
-      [
-        'Expenses',
-        '/expenses',
-      ],
-
-      [
-        'Purchases',
-        '/purchases',
-      ],
-
-      [
-        'Cash & Bank',
-        '/cash-bank',
-      ],
-
-      [
-        'Accounts',
-        '/accounts',
-      ],
-
-      [
-        'Ledgers',
-        '/ledgers',
-      ],
-
-      [
-        'Journals',
-        '/journals',
-      ],
-    ],
-  },
-
-  {
-    title:
-      'Documents & Reports',
-
-    items: [
-      [
-        'Invoices',
-        '/invoices',
-      ],
-
-      [
-        'Documents',
-        '/documents',
-      ],
-
-      [
-        'Reports',
-        '/reports',
-      ],
-
-      [
-        'Report Requests',
-        '/report-requests',
-      ],
-
-      [
-        'Export History',
-        '/export-history',
-      ],
-
-      [
-        'Financial Statements',
-        '/financial-statements',
-      ],
-
-      [
-        'AI Assistant',
-        '/chat',
-      ],
-
-      [
-        'Compliance',
-        '/compliance',
-      ],
-
-      [
-        'Users',
-        '/accountant',
-      ],
-    ],
-  },
+const clientGroups: Group[] = [
+  { title: 'Overview', items: [item('Client dashboard', '/dashboard')] },
+  { title: 'Accounting', items: [item('Transactions', '/transactions'), item('Journals', '/journals'), item('Chart of accounts', '/accounts'), item('General ledgers', '/ledgers')] },
+  { title: 'Sales', items: [item('Invoices', '/invoices')] },
+  { title: 'Purchasing', items: [item('Purchase register', '/purchases'), item('Expense register', '/expenses')] },
+  { title: 'Treasury', items: [item('Cash & bank', '/cash-bank')] },
+  { title: 'Reports', items: [item('Financial statements', '/financial-statements'), item('Report builder', '/reports'), item('Report requests', '/report-requests'), item('Export history', '/export-history'), item('Compliance', '/compliance')] },
+  { title: 'Documents', items: [item('Document vault', '/documents'), item('Missing documents', '/documents?missing=true')] },
+  { title: 'Setup', items: [item('Accounting periods', '/periods'), item('Opening balances', '/opening-balances'), item('AI approvals', '/approvals'), item('Users & access', '/accountant')] },
 ];
-
-const pageLabels: Record<
-  string,
-  string
-> = {
-  '/firm':
-    'Firm Dashboard',
-
-  '/approvals':
-    'Approvals',
-
-  '/account-library':
-    'Account Library',
-
-  '/dashboard':
-    'Client Dashboard',
-
-  '/periods':
-    'Accounting Periods',
-
-  '/opening-balances':
-    'Opening Balances',
-
-  '/transactions':
-    'Transactions',
-
-  '/expenses':
-    'Expense Register',
-
-  '/purchases':
-    'Purchase Register',
-
-  '/cash-bank':
-    'Cash & Bank',
-
-  '/accounts':
-    'Accounts',
-
-  '/ledgers':
-    'Ledgers',
-
-  '/journals':
-    'Journals',
-
-  '/invoices':
-    'Invoices',
-
-  '/documents':
-    'Documents',
-
-  '/reports':
-    'Reports',
-
-  '/report-requests':
-    'Report Requests',
-
-  '/export-history':
-    'Export History',
-
-  '/financial-statements':
-    'Financial Statements',
-
-  '/chat':
-    'AI Assistant',
-
-  '/compliance':
-    'Compliance',
-
-  '/accountant':
-    'Users',
-};
-
-export function AppShell({
-  children,
-}: {
-  children:
-    React.ReactNode;
-}) {
-  const router =
-    useRouter();
-
-  const pathname =
-    usePathname();
-
-  const [
-    businesses,
-    setBusinesses,
-  ] =
-    useState<Business[]>(
-      [],
-    );
-
-  const [
-    selected,
-    setSelected,
-  ] =
-    useState('');
-
-  const [
-    authChecked,
-    setAuthChecked,
-  ] =
-    useState(false);
-
-  const selectedBusiness =
-    businesses.find(
-      (business) =>
-        business.id ===
-        selected,
-    );
-
-  const pageTitle =
-    useMemo(
-      () =>
-        pageLabels[
-          pathname
-        ] ||
-        'HisabDost AI',
-      [pathname],
-    );
-
-  const showBackToFirm =
-    pathname !==
-    '/firm';
-
-  async function loadBusinesses() {
-    try {
-      const list =
-        await api<
-          Business[]
-        >(
-          '/businesses',
-        );
-
-      setBusinesses(
-        list,
-      );
-
-      const current =
-        getBusinessId();
-
-      const next =
-        current &&
-        list.some(
-          (business) =>
-            business.id ===
-            current,
-        )
-          ? current
-          : '';
-
-      setSelected(
-        next,
-      );
-
-      if (
-        !next &&
-        current
-      ) {
-        clearBusinessId();
-      }
-    } catch {
-      // api() handles expired sessions
-      // and redirects to login.
-    }
-  }
-
-  useEffect(() => {
-    const token =
-      getToken();
-
-    if (!token) {
-      router.replace(
-        '/login',
-      );
-
-      return;
-    }
-
-    setAuthChecked(
-      true,
-    );
-
-    void loadBusinesses();
-
-    window.addEventListener(
-      'pakbooks-business-changed',
-      loadBusinesses,
-    );
-
-    return () => {
-      window.removeEventListener(
-        'pakbooks-business-changed',
-        loadBusinesses,
-      );
-    };
-  }, [router]);
-
-  function switchClient(
-    id: string,
-  ) {
-    setSelected(
-      id,
-    );
-
-    if (id) {
-      setBusinessId(
-        id,
-      );
-    } else {
-      clearBusinessId();
-    }
-
-    window.dispatchEvent(
-      new Event(
-        'pakbooks-business-changed',
-      ),
-    );
-
-    router.refresh();
-  }
-
-  function logout() {
-    clearToken();
-
-    router.replace(
-      '/login',
-    );
-  }
-
-  if (!authChecked) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-          <p className="text-sm font-semibold text-slate-700">
-            Opening
-            workspace...
-          </p>
-
-          <p className="mt-1 text-xs text-slate-500">
-            Please wait.
-          </p>
-        </div>
-      </main>
-    );
-  }
-
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-72 border-r border-slate-200 bg-slate-950 text-white lg:block">
-        <div className="flex h-full flex-col p-5">
-          <div>
-            <Link
-              href="/firm"
-              className="block"
-            >
-              <p className="text-xl font-bold">
-                HisabDost AI
-              </p>
-
-              <p className="mt-1 text-xs text-slate-400">
-                Firm-controlled
-                accounting SaaS
-              </p>
-            </Link>
-          </div>
-
-          <div className="mt-6 rounded-2xl border border-white/10 bg-white/10 p-3">
-            <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-300">
-              Selected client
-            </label>
-
-            <select
-              value={
-                selected
-              }
-              onChange={(
-                event,
-              ) =>
-                switchClient(
-                  event
-                    .target
-                    .value,
-                )
-              }
-              className="w-full rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-white outline-none"
-            >
-              <option value="">
-                No client
-                selected
-              </option>
-
-              {businesses.map(
-                (
-                  business,
-                ) => (
-                  <option
-                    key={
-                      business.id
-                    }
-                    value={
-                      business.id
-                    }
-                  >
-                    {
-                      business.name
-                    }
-                  </option>
-                ),
-              )}
-            </select>
-
-            {!businesses.length && (
-              <p className="mt-2 text-xs text-slate-400">
-                0 / 10 client
-                slots used. Add a
-                client first.
-              </p>
-            )}
-
-            {selectedBusiness && (
-              <p className="mt-2 text-xs text-slate-400">
-                {selectedBusiness.businessType ||
-                  'Business'}
-
-                {selectedBusiness.city
-                  ? ` • ${selectedBusiness.city}`
-                  : ''}
-              </p>
-            )}
-          </div>
-
-          <nav className="mt-6 flex-1 space-y-6 overflow-y-auto pr-1">
-            {navGroups.map(
-              (group) => (
-                <div
-                  key={
-                    group.title
-                  }
-                >
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    {
-                      group.title
-                    }
-                  </p>
-
-                  <div className="space-y-1">
-                    {group.items.map(
-                      ([
-                        label,
-                        href,
-                      ]) => (
-                        <NavLink
-                          key={
-                            href
-                          }
-                          href={
-                            href
-                          }
-                          label={
-                            label
-                          }
-                          pathname={
-                            pathname
-                          }
-                        />
-                      ),
-                    )}
-                  </div>
-                </div>
-              ),
-            )}
-          </nav>
-
-          <button
-            type="button"
-            onClick={
-              logout
-            }
-            className="mt-6 w-full rounded-2xl border border-white/10 px-3 py-2 text-sm text-slate-200 hover:bg-white/10"
-          >
-            Logout
-          </button>
-        </div>
-      </aside>
-
-      <div className="lg:pl-72">
-        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:px-8">
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <Link
-                  href="/firm"
-                  className="font-semibold text-emerald-700 hover:text-emerald-800"
-                >
-                  Firm Dashboard
-                </Link>
-
-                {pathname !==
-                  '/firm' && (
-                  <>
-                    <span>
-                      /
-                    </span>
-
-                    <span>
-                      {
-                        pageTitle
-                      }
-                    </span>
-                  </>
-                )}
-              </div>
-
-              <h1 className="mt-1 text-xl font-bold text-slate-900">
-                {
-                  pageTitle
-                }
-              </h1>
-
-              {selectedBusiness &&
-                pathname !==
-                  '/firm' && (
-                  <p className="mt-1 text-xs text-slate-500">
-                    Selected
-                    client:{' '}
-
-                    {
-                      selectedBusiness.name
-                    }
-                  </p>
-                )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {showBackToFirm && (
-                <Link
-                  href="/firm"
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  ← Back to Firm
-                  Dashboard
-                </Link>
-              )}
-
-              <button
-                type="button"
-                onClick={
-                  logout
-                }
-                className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 lg:hidden"
-              >
-                Logout
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-3 grid gap-3 lg:hidden">
-            <select
-              value={
-                selected
-              }
-              onChange={(
-                event,
-              ) =>
-                switchClient(
-                  event
-                    .target
-                    .value,
-                )
-              }
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none"
-            >
-              <option value="">
-                No client
-                selected
-              </option>
-
-              {businesses.map(
-                (
-                  business,
-                ) => (
-                  <option
-                    key={
-                      business.id
-                    }
-                    value={
-                      business.id
-                    }
-                  >
-                    {
-                      business.name
-                    }
-                  </option>
-                ),
-              )}
-            </select>
-
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {navGroups.flatMap(
-                (group) =>
-                  group.items.map(
-                    ([
-                      label,
-                      href,
-                    ]) => (
-                      <Link
-                        key={
-                          href
-                        }
-                        href={
-                          href
-                        }
-                        className={`whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold ${
-                          pathname ===
-                          href
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                            : 'border-slate-200 bg-white text-slate-700'
-                        }`}
-                      >
-                        {
-                          label
-                        }
-                      </Link>
-                    ),
-                  ),
-              )}
-            </div>
-          </div>
-        </header>
-
-        <main>
-          {children}
-        </main>
-      </div>
-    </div>
-  );
+const firmRoutes = new Set(['/firm', '/onboarding', '/account-library']);
+const WorkspaceContext = createContext<Workspace | null>(null);
+export function useWorkspace() {
+  const value = useContext(WorkspaceContext);
+  if (!value) throw new Error('Workspace context is unavailable');
+  return value;
 }
 
-function NavLink({
-  href,
-  label,
-  pathname,
-}: {
-  href: string;
+// Existing pages retain their AppShell imports: the only shell now lives in RootLayout.
+export function AppShell({ children }: { children: ReactNode }) { return <>{children}</>; }
 
-  label: string;
+export function ApplicationLayout({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  // Login and the initial redirect must never inherit the authenticated chrome.
+  if (pathname === '/' || pathname === '/login') return <>{children}</>;
+  return <PersistentWorkspace>{children}</PersistentWorkspace>;
+}
 
-  pathname: string;
-}) {
-  const active =
-    pathname ===
-    href;
+function PersistentWorkspace({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [session, setSession] = useState<Session | null>(null);
+  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [selected, setSelected] = useState('');
+  const [ready, setReady] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [menu, setMenu] = useState('');
+  const [mode, setMode] = useState<'firm' | 'client'>(() => firmRoutes.has(pathname) ? 'firm' : 'client');
+  const listRef = useRef<Business[]>([]);
+  const selectedRef = useRef('');
+  const loadingRef = useRef(false);
+  const version = useRef(0);
+  const navRef = useRef<HTMLElement>(null);
+  const firmAccess = Boolean(session?.memberships?.some(m => m.organization?.type === 'ACCOUNTANT_FIRM' && m.organization?.name === 'ProBiz Consultants'));
+  const sharedRoute = ['/approvals', '/report-requests', '/documents', '/accountant'].includes(pathname);
+  const firmMode = firmAccess && (firmRoutes.has(pathname) || (sharedRoute && mode === 'firm'));
+  const selectedBusiness = businesses.find(b => b.id === selected);
+  const isFirmPage = firmRoutes.has(pathname);
 
-  return (
-    <Link
-      href={
-        href
+  useEffect(() => {
+    let active = true;
+    const token = getToken();
+    if (!token) { router.replace('/login'); return; }
+    const currentSession = () => active && getToken() === token;
+    function updateSelected(id: string) { selectedRef.current = id; setSelected(id); }
+    async function load(initial: boolean) {
+      const request = ++version.current;
+      loadingRef.current = true;
+      if (!initial) { const id = getBusinessId(); setPending(Boolean(id && !listRef.current.some(b => b.id === id))); }
+      setError('');
+      try {
+        const list = await api<Business[]>('/businesses');
+        const identity = initial ? await api<Session>('/auth/me') : null;
+        if (!currentSession() || request !== version.current) return;
+        listRef.current = list;
+        setBusinesses(list);
+        if (identity) setSession(identity);
+        const stored = getBusinessId() || '';
+        const allowed = list.some(b => b.id === stored);
+        const isFirm = Boolean(identity?.memberships?.some(m => m.organization?.type === 'ACCOUNTANT_FIRM' && m.organization?.name === 'ProBiz Consultants'));
+        // A first-time client-only user can enter their first authorized company.
+        // Firm users keep their explicit selection (including no company).
+        const next = allowed ? stored : initial && !isFirm ? list[0]?.id || '' : '';
+        updateSelected(next);
+        if (stored !== next) {
+          if (next) setBusinessId(next); else clearBusinessId();
+        }
+        setReady(true);
+      } catch (err) {
+        if (currentSession() && request === version.current) {
+          setError(err instanceof Error ? err.message : 'Could not load workspace');
+          setReady(false); // Fail closed rather than rendering books against an unverified company list.
+        }
+      } finally {
+        if (currentSession() && request === version.current) { loadingRef.current = false; setPending(false); }
       }
-      className={`block rounded-2xl px-3 py-2 text-sm font-semibold transition ${
-        active
-          ? 'bg-emerald-500 text-white shadow-sm'
-          : 'text-slate-300 hover:bg-white/10 hover:text-white'
-      }`}
-    >
-      {label}
-    </Link>
+    }
+    function businessChanged() {
+      if (!currentSession()) return;
+      const id = getBusinessId() || '';
+      if (id === selectedRef.current) return;
+      if (id && !listRef.current.some(b => b.id === id)) {
+        if (!loadingRef.current) void load(false);
+        return;
+      }
+      updateSelected(id);
+    }
+    function refreshBusinesses() { if (currentSession()) void load(false); }
+    function authChanged() {
+      if (getToken() !== token) { setReady(false); setSession(null); listRef.current = []; setBusinesses([]); updateSelected(''); router.replace('/login'); }
+    }
+    function storageChanged(e: StorageEvent) {
+      if (e.key === 'pakbooks_token' || e.key === null) authChanged();
+      if (e.key === 'pakbooks_business_id' || e.key === null) businessChanged();
+    }
+    window.addEventListener('pakbooks-business-changed', businessChanged);
+    window.addEventListener('pakbooks-business-list-changed', refreshBusinesses);
+    window.addEventListener('pakbooks-auth-changed', authChanged);
+    window.addEventListener('storage', storageChanged);
+    void load(true);
+    return () => {
+      active = false; version.current++; loadingRef.current = false;
+      window.removeEventListener('pakbooks-business-changed', businessChanged);
+      window.removeEventListener('pakbooks-business-list-changed', refreshBusinesses);
+      window.removeEventListener('pakbooks-auth-changed', authChanged);
+      window.removeEventListener('storage', storageChanged);
+    };
+  }, [router, refresh]);
+
+  useEffect(() => {
+    setMenu('');
+    if (firmRoutes.has(pathname)) setMode('firm');
+    else if (pathname === '/dashboard' || !['/approvals', '/report-requests', '/documents', '/accountant'].includes(pathname)) setMode('client');
+  }, [pathname]);
+  useEffect(() => {
+    if (ready && !firmAccess && isFirmPage) router.replace('/dashboard');
+  }, [ready, firmAccess, isFirmPage, router]);
+  useEffect(() => {
+    if (!menu) return;
+    const outside = (e: MouseEvent) => { if (!navRef.current?.contains(e.target as Node)) setMenu(''); };
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(''); };
+    document.addEventListener('mousedown', outside);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', escape); };
+  }, [menu]);
+
+  function switchClient(id: string) {
+    if (id === selected || pending || (id && !businesses.some(b => b.id === id))) return;
+    if (id) setBusinessId(id); else clearBusinessId();
+    if (id && firmMode) { setMode('client'); router.push('/dashboard'); }
+  }
+  function openWorkspace(target: 'firm' | 'client') {
+    setMode(target); setMenu(''); router.push(target === 'firm' ? '/firm' : '/dashboard');
+  }
+  function logout() { clearToken(); router.replace('/login'); }
+  if (!ready || (!firmAccess && isFirmPage)) return (
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+      <div className="max-w-lg rounded-lg border bg-white p-6 text-center shadow-sm" role={error ? 'alert' : 'status'}>
+        <p className="font-semibold text-slate-800">{error ? 'Workspace unavailable' : 'Opening workspace...'}</p>
+        <p className="mt-2 text-sm text-slate-600">{error || 'Validating your session and authorized companies.'}</p>
+        {error && <button className="mt-4 rounded bg-emerald-700 px-4 py-2 text-sm text-white" onClick={() => setRefresh(x => x + 1)}>Retry</button>}
+        <button className="ml-3 mt-4 text-sm text-slate-600 underline" onClick={logout}>Sign out</button>
+      </div>
+    </main>
+  );
+  const groups = firmMode ? firmGroups : clientGroups;
+  const pathOf = (href: string) => href.split('?')[0];
+  const matches = (href: string) => pathname === pathOf(href) || pathname.startsWith(pathOf(href) + '/');
+  const currentItem = groups.flatMap(g => g.items).find(i => matches(i.href));
+  const fiscalMonth = selectedBusiness?.fiscalYearStartMonth;
+  const fiscalDay = selectedBusiness?.fiscalYearStartDay;
+  const fiscalLabel = fiscalMonth && fiscalMonth >= 1 && fiscalMonth <= 12 && fiscalDay
+    ? `FY starts ${fiscalDay} ${new Date(Date.UTC(2000, fiscalMonth - 1, 1)).toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })}` : 'Accounting periods';
+  return (
+    <WorkspaceContext.Provider value={{ businesses, businessId: selected, selectedBusiness, firmAccess }}>
+      <div className="hd-workspace min-h-screen text-slate-900">
+        <header className="sticky top-0 z-40 border-b border-slate-200 bg-white shadow-sm">
+          <div className="hd-command flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 text-white lg:px-7">
+            <Link href={firmAccess ? '/firm' : '/dashboard'} className="flex shrink-0 items-center gap-2" aria-label="HisabDost home">
+              <span className="grid h-8 w-8 place-items-center rounded-md bg-emerald-200 text-lg font-bold text-[#162c38]">H</span>
+              <span><span className="block text-lg font-bold leading-5 tracking-tight">hisabdost.</span><span className="block text-[9px] uppercase tracking-[.2em] text-slate-300">Enterprise</span></span>
+            </Link>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+              {firmAccess && <div className="flex rounded-md border border-white/20 p-0.5 text-xs" aria-label="Workspace">
+                <button type="button" onClick={() => openWorkspace('firm')} className={`rounded px-3 py-2 ${firmMode ? 'bg-white/[.15] font-semibold text-white' : 'text-slate-300'}`}>Firm</button>
+                <button type="button" onClick={() => openWorkspace('client')} className={`rounded px-3 py-2 ${!firmMode ? 'bg-white/[.15] font-semibold text-white' : 'text-slate-300'}`}>Client books</button>
+              </div>}
+              <div className="min-w-[12rem] max-w-[20rem] flex-1">
+                <label htmlFor="hd-client" className="block text-[9px] font-semibold uppercase tracking-widest text-slate-300">Selected company</label>
+                <select id="hd-client" value={selected} disabled={pending} onChange={e => switchClient(e.target.value)} className="mt-0.5 w-full truncate rounded border border-white/20 bg-[#223c49] px-2 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-200">
+                  <option value="">Select company</option>{businesses.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </div>
+              {selectedBusiness && !firmMode && <Link href="/periods" title="Configured fiscal calendar; reports retain their own date filters" className="shrink-0 rounded border border-white/20 px-3 py-2 text-xs text-slate-100 hover:bg-white/10">{fiscalLabel}</Link>}
+            </div>
+            <div className="ml-auto flex shrink-0 items-center gap-3 text-sm">
+              {selected && <Link href="/chat" className="font-semibold text-emerald-200 hover:text-white">AI Assistant</Link>}
+              <span className="hidden max-w-[8rem] truncate text-slate-300 xl:inline" title={session?.name}>{session?.name}</span>
+              <button type="button" onClick={logout} className="rounded border border-white/20 px-3 py-2 text-xs hover:bg-white/10">Sign out</button>
+            </div>
+          </div>
+          <nav ref={navRef} aria-label="ERP modules" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 lg:px-6">
+            {groups.map(g => {
+              const active = g.items.some(i => matches(i.href));
+              return <div key={g.title} className="relative">
+                {g.items.length === 1 ? <Link href={g.items[0].href} className={`block border-b-2 px-3 py-3 text-sm ${active ? 'border-[#087c65] font-semibold text-[#087c65]' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{g.title}</Link> : <>
+                  <button type="button" aria-expanded={menu === g.title} onClick={() => setMenu(old => old === g.title ? '' : g.title)} className={`border-b-2 px-3 py-3 text-sm ${active || menu === g.title ? 'border-[#087c65] font-semibold text-[#087c65]' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{g.title} <span aria-hidden="true" className="ml-1 text-[10px]">▾</span></button>
+                  {menu === g.title && <div className={`hd-dropdown absolute top-full z-50 min-w-[12rem] rounded-md border border-slate-200 bg-white p-1.5 shadow-lg ${g.title === 'Setup' || g.title === 'Documents' ? 'right-0' : 'left-0'}`}>
+                    {g.items.map(i => <Link key={i.href} href={i.href} onClick={() => setMenu('')} className={`block rounded px-3 py-2 text-sm hover:bg-slate-100 focus:bg-slate-100 ${matches(i.href) ? 'font-medium text-[#087c65]' : 'text-slate-700'}`}>{i.label}</Link>)}
+                  </div>}
+                </>}
+              </div>;
+            })}
+          </nav>
+        </header>
+        <div className="border-b border-slate-200 bg-[#edf1f3] px-4 py-2 text-xs text-slate-600 lg:px-7"><span>{firmMode ? 'Firm workspace' : 'Client books'}</span><span className="mx-2 text-slate-400">/</span>{currentItem?.label || (pathname === '/chat' ? 'AI Assistant' : 'Workspace')}</div>
+        <main className="mx-auto min-w-0 max-w-[1800px] px-4 py-5 lg:px-7 lg:py-6">
+          {pending && !isFirmPage ? <p role="status" className="rounded border bg-white p-4 text-sm text-slate-600">Verifying selected company...</p> :
+            <div key={isFirmPage ? 'firm' : `client:${selected}`} className="min-w-0">{children}</div>}
+        </main>
+      </div>
+    </WorkspaceContext.Provider>
   );
 }

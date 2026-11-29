@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button, Card, Input, Select } from '@/components/Card';
@@ -60,6 +61,7 @@ const emptyClientForm = {
 const pendingInvoiceStatuses = new Set(['DRAFT', 'SENT', 'OVERDUE']);
 
 export default function FirmPage() {
+  const router = useRouter();
   const [data, setData] = useState<Dashboard | null>(null);
   const [pendingInvoices, setPendingInvoices] = useState(0);
   const [form, setForm] = useState(emptyClientForm);
@@ -126,7 +128,6 @@ export default function FirmPage() {
       });
 
       setBusinessId(client.id);
-      window.dispatchEvent(new Event('pakbooks-business-changed'));
       setForm(emptyClientForm);
       setMessage(`${client.name} client company created.`);
       await load();
@@ -194,6 +195,7 @@ export default function FirmPage() {
         window.dispatchEvent(new Event('pakbooks-business-changed'));
       }
 
+      window.dispatchEvent(new Event('pakbooks-business-list-changed'));
       setMessage(`${client.name} has been archived.`);
       await load();
     } catch (err) {
@@ -205,8 +207,7 @@ export default function FirmPage() {
 
   function openClient(client: Client) {
     setBusinessId(client.id);
-    window.dispatchEvent(new Event('pakbooks-business-changed'));
-    setMessage(`${client.name} selected. You can now open client books from the sidebar.`);
+    router.push('/dashboard');
   }
 
   if (loading) {

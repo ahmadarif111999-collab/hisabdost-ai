@@ -134,6 +134,7 @@ export default function PeriodsPage() {
 
       setReason('');
       setMessage('Fiscal calendar updated.');
+      window.dispatchEvent(new Event('pakbooks-business-list-changed'));
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update fiscal calendar');

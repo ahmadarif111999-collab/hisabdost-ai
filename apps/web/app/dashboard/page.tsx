@@ -2,16 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { AppShell } from '@/components/AppShell';
+import { AppShell, useWorkspace } from '@/components/AppShell';
 import { ClientRequired } from '@/components/ClientRequired';
-import { Button, Card } from '@/components/Card';
-import { api, getBusinessId, money, setBusinessId } from '@/lib/api';
-
-type Business = {
-  id: string;
-  name: string;
-  city?: string;
-};
+import { Card } from '@/components/Card';
+import { api, money } from '@/lib/api';
 
 type Dashboard = {
   sales: number;
@@ -51,8 +45,7 @@ type WorkflowCounts = {
 const pendingInvoiceStatuses = new Set(['DRAFT', 'SENT', 'OVERDUE']);
 
 export default function DashboardPage() {
-  const [businesses, setBusinesses] = useState<Business[]>([]);
-  const [businessId, setSelectedBusinessId] = useState<string | null>(null);
+  const { businessId } = useWorkspace();
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [workflow, setWorkflow] = useState<WorkflowCounts>({
     pendingInvoices: 0,
@@ -61,7 +54,6 @@ export default function DashboardPage() {
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [switching, setSwitching] = useState(false);
 
   async function loadBusiness(id: string) {
     setError('');
@@ -103,55 +95,21 @@ export default function DashboardPage() {
   }
 
   useEffect(() => {
+    let active = true;
     async function load() {
+      if (!businessId) { setLoading(false); return; }
       setLoading(true);
-
       try {
-        const list = await api<Business[]>('/businesses');
-        setBusinesses(list);
-
-        const selected = getBusinessId() || list[0]?.id;
-
-        if (!selected) {
-          return;
-        }
-
-        if (!getBusinessId()) {
-          setBusinessId(selected);
-          window.dispatchEvent(new Event('pakbooks-business-changed'));
-        }
-
-        setSelectedBusinessId(selected);
-        await loadBusiness(selected);
+        await loadBusiness(businessId);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load dashboard');
+        if (active) setError(err instanceof Error ? err.message : 'Failed to load dashboard');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
-
     void load();
-  }, []);
-
-  async function switchBusiness(id: string) {
-    if (switching || !id) {
-      return;
-    }
-
-    setSwitching(true);
-    setError('');
-
-    try {
-      setBusinessId(id);
-      window.dispatchEvent(new Event('pakbooks-business-changed'));
-      setSelectedBusinessId(id);
-      await loadBusiness(id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to switch client');
-    } finally {
-      setSwitching(false);
-    }
-  }
+    return () => { active = false; };
+  }, [businessId]);
 
   return (
     <AppShell>
@@ -165,34 +123,9 @@ export default function DashboardPage() {
               </p>
             </div>
 
-            {businesses.length ? (
-              <select
-                className="rounded-2xl border bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-60"
-                value={businessId || ''}
-                onChange={(event) => void switchBusiness(event.target.value)}
-                disabled={switching}
-              >
-                {businesses.map((business) => (
-                  <option key={business.id} value={business.id}>
-                    {business.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <Link href="/firm">
-                <Button>Add first client company</Button>
-              </Link>
-            )}
           </div>
 
           {error && <Card className="bg-red-50 text-red-700">{error}</Card>}
-
-          {!businesses.length && !loading && (
-            <Card>
-              No client company yet. Go to Firm Dashboard and add your first real client.
-              Starter plan allows 10 client slots.
-            </Card>
-          )}
 
           {loading && (
             <Card>
