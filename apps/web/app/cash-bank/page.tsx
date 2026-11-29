@@ -119,6 +119,9 @@ export default function CashBankPage() {
 
   const version = useRef(0);
   const [linkedReference, setLinkedReference] = useState('');
+  const registerDirection = linkedReference.startsWith('REC-') ? 'received' : linkedReference.startsWith('PAY-') ? 'paid' : direction;
+  const registerTitle = registerDirection === 'received' ? 'Receipt Register' : registerDirection === 'paid' ? 'Payment Register' : 'Receipt & Payment Register';
+  const recordLabel = registerDirection === 'received' ? 'receipt' : registerDirection === 'paid' ? 'payment' : 'record';
   const filters = useRef({ from, to, direction, paymentMethod });
   filters.current = { from, to, direction, paymentMethod };
 
@@ -303,9 +306,9 @@ export default function CashBankPage() {
     <AppShell>
       <ClientRequired>
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-          <div className="flex flex-col justify-between gap-4 rounded-3xl bg-slate-950 p-6 text-white shadow-sm md:flex-row md:items-center">
+          <div className="flex flex-col justify-between gap-4 hd-register-heading md:flex-row md:items-center">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+              <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
                 Cash controls
               </p>
 
@@ -313,7 +316,7 @@ export default function CashBankPage() {
                 Cash & Bank
               </h1>
 
-              <p className="mt-2 max-w-3xl text-sm text-slate-300">
+              <p className="mt-2 max-w-3xl text-sm text-slate-600">
                 Review balances and
                 payment activity using
                 permanent references
@@ -332,7 +335,7 @@ export default function CashBankPage() {
                 void load(referenceFromUrl())
               }
               disabled={loading}
-              className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60"
+              className="hd-register-action disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading
                 ? 'Refreshing...'
@@ -599,14 +602,14 @@ export default function CashBankPage() {
             <div className="flex flex-col justify-between gap-2 md:flex-row md:items-center">
               <div>
                 <h2 className="text-xl font-bold text-slate-900">
-                  Payment register
+                  {registerTitle}
                 </h2>
 
                 <p className="mt-1 text-sm text-slate-500">
                   {
                     filteredRows.length
                   }{' '}
-                  payment
+                  {recordLabel}
                   {filteredRows.length ===
                   1
                     ? ''
@@ -620,12 +623,12 @@ export default function CashBankPage() {
               </p>
             </div>
 
-            <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200">
-              <table className="min-w-full text-left text-sm">
+            <div className="mt-5 hd-register-scroll">
+              <table className="hd-register-table min-w-[900px] w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-4 py-3">
-                      Payment no.
+                      {registerDirection === 'received' ? 'Receipt no.' : registerDirection === 'paid' ? 'Payment no.' : 'Reference'}
                     </th>
 
                     <th className="px-4 py-3">
@@ -665,8 +668,7 @@ export default function CashBankPage() {
                         colSpan={8}
                         className="px-4 py-10 text-center text-slate-500"
                       >
-                        Loading payment
-                        activity...
+                        Loading {recordLabel} activity...
                       </td>
                     </tr>
                   ) : filteredRows.length ? (
@@ -764,8 +766,7 @@ export default function CashBankPage() {
                         className="px-4 py-10 text-center"
                       >
                         <p className="font-semibold text-slate-800">
-                          No payment
-                          activity found
+                          No {recordLabel} activity found
                         </p>
 
                         <p className="mt-1 text-sm text-slate-500">

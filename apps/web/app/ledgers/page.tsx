@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { ClientRequired } from '@/components/ClientRequired';
-import { Card, Input, Select } from '@/components/Card';
+import { Card, Input } from '@/components/Card';
+import { AccountSelector } from '@/components/AccountSelector';
 import { api, getBusinessId } from '@/lib/api';
 
 type Account = {
@@ -125,12 +126,12 @@ export default function LedgersPage() {
     <AppShell>
       <ClientRequired title="Select a client to view ledgers">
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-          <div className="rounded-3xl bg-slate-950 p-6 text-white shadow-sm">
-            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+          <div className="hd-register-heading">
+            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
               Account movement
             </p>
             <h1 className="mt-2 text-3xl font-bold">Ledgers</h1>
-            <p className="mt-2 max-w-3xl text-sm text-slate-300">
+            <p className="mt-2 max-w-3xl text-sm text-slate-600">
               Select an account and date range to view opening balance, debit and credit
               movements, running balance, and closing balance.
             </p>
@@ -142,17 +143,7 @@ export default function LedgersPage() {
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Account
                 </label>
-                <Select
-                  value={accountId}
-                  onChange={(e) => onAccountChange(e.target.value)}
-                  disabled={loading || !accounts.length}
-                >
-                  {accounts.map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {account.code} — {account.name} ({account.type})
-                    </option>
-                  ))}
-                </Select>
+                <AccountSelector accounts={accounts} value={accountId} onChange={onAccountChange} disabled={loading || !accounts.length} />
               </div>
 
               <div>
@@ -206,8 +197,8 @@ export default function LedgersPage() {
                   </p>
                 </div>
 
-                <div className="overflow-hidden rounded-2xl border border-slate-200">
-                  <table className="w-full text-left text-sm">
+                <div className="hd-register-scroll">
+                  <table className="hd-register-table min-w-[720px] w-full text-left text-sm">
                     <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                       <tr>
                         <th className="px-4 py-3">Date</th>

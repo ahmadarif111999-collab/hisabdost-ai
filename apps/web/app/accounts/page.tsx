@@ -230,12 +230,12 @@ export default function AccountsPage() {
     <AppShell>
       <ClientRequired title="Select a client to view chart of accounts">
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-          <div className="rounded-3xl bg-slate-950 p-6 text-white shadow-sm">
-            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+          <div className="hd-register-heading">
+            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
               Client chart of accounts
             </p>
             <h1 className="mt-2 text-3xl font-bold">Chart of Accounts</h1>
-            <p className="mt-2 max-w-3xl text-sm text-slate-300">
+            <p className="mt-2 max-w-3xl text-sm text-slate-600">
               View system, custom, and tax-sensitive account heads for the selected client.
             </p>
           </div>
@@ -259,7 +259,7 @@ export default function AccountsPage() {
             <Metric label="Tax / review heads" value={String(taxHeadsCount)} />
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-[1.45fr_1fr]">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
             <Card>
               <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
                 <div>
@@ -300,15 +300,8 @@ export default function AccountsPage() {
                 </label>
               </div>
 
-              <div className="mt-5 space-y-5">
-                {grouped.map((group) => (
-                  <div key={group.type}>
-                    <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">
-                      {group.type}
-                    </h3>
-
-                    <div className="overflow-hidden rounded-2xl border border-slate-200">
-                      <table className="w-full text-left text-sm">
+              <div className="hd-register-scroll mt-5" tabIndex={0} role="region" aria-label="Scrollable chart of accounts">
+                <table className="hd-register-table min-w-[560px] w-full text-left text-sm">
                         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                           <tr>
                             <th className="px-4 py-3">Code</th>
@@ -318,9 +311,9 @@ export default function AccountsPage() {
                           </tr>
                         </thead>
 
-                        <tbody className="divide-y divide-slate-100">
-                          {group.rows.map((account) => {
-                            const taxSensitive = isTaxOrReviewHead(account);
+                  <tbody className="divide-y divide-slate-100">
+                    {grouped.flatMap(group => group.rows).map(account => {
+                      const taxSensitive = isTaxOrReviewHead(account);
 
                             return (
                               <tr key={account.id} className="bg-white">
@@ -357,17 +350,9 @@ export default function AccountsPage() {
                               </tr>
                             );
                           })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                ))}
-
-                {!filteredAccounts.length && (
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
-                    No accounts match the selected filters.
-                  </div>
-                )}
+                    {!filteredAccounts.length && <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-500">No accounts match the selected filters.</td></tr>}
+                  </tbody>
+                </table>
               </div>
             </Card>
 

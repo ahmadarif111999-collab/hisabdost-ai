@@ -36,7 +36,7 @@ type JournalEntry = {
 function money(value: number) {
   return Number(value || 0).toLocaleString('en-PK', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   });
 }
 
@@ -50,7 +50,6 @@ function formatDate(value: string) {
 
 export default function JournalsPage() {
   const [rows, setRows] = useState<JournalEntry[]>([]);
-  const [selected, setSelected] = useState<JournalEntry | null>(null);
   const [from, setFrom] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
   const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [loading, setLoading] = useState(true);
@@ -60,23 +59,6 @@ export default function JournalsPage() {
   const dateFilter = useRef({ from, to });
   dateFilter.current = { from, to };
   const [linkedReference, setLinkedReference] = useState('');
-  const [linkedSource, setLinkedSource] = useState<{ entryNo: string; businessId: string; reference: string } | null>(null);
-  useEffect(() => {
-    let active = true;
-    setLinkedSource(null);
-    const businessId = getBusinessId();
-    const entryNo = selected?.entryNo;
-    if (businessId && entryNo && /^JE-\d{4}-\d{6}$/.test(entryNo)) {
-      void api<{ linkedReferenceNo?: string }>(`/references/businesses/${businessId}/resolve/${encodeURIComponent(entryNo)}`)
-        .then((result) => {
-          if (active && getBusinessId() === businessId && result.linkedReferenceNo) {
-            setLinkedSource({ entryNo, businessId, reference: result.linkedReferenceNo });
-          }
-        }).catch(() => { /* The journal remains usable if the source reference is unavailable. */ });
-    }
-    return () => { active = false; };
-  }, [selected?.entryNo, selected?.id]);
-
   function clearReferenceLink() {
     const url = new URL(window.location.href);
     if (url.searchParams.has('reference')) {
@@ -89,7 +71,6 @@ export default function JournalsPage() {
     const version = ++requestVersion.current;
     const businessId = getBusinessId();
     setRows([]);
-    setSelected(null);
     setLinkedReference(reference || '');
     setError('');
     if (!businessId) {
@@ -114,7 +95,6 @@ export default function JournalsPage() {
       setRows(entries);
       if (reference) {
         const linked = entries.find((entry) => entry.entryNo === reference);
-        setSelected(linked || null);
         if (!linked) setError('The linked journal entry was not found for the selected client.');
       }
     } catch (err) {
@@ -144,12 +124,12 @@ export default function JournalsPage() {
     <AppShell>
       <ClientRequired title="Select a client to view journal entries">
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-          <div className="rounded-3xl bg-slate-950 p-6 text-white shadow-sm">
-            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+          <div className="hd-register-heading">
+            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
               Accounting trail
             </p>
-            <h1 className="mt-2 text-3xl font-bold">Journal Entries</h1>
-            <p className="mt-2 max-w-3xl text-sm text-slate-300">
+            <h1 className="mt-2 text-3xl font-bold">Journal Register</h1>
+            <p className="mt-2 max-w-3xl text-sm text-slate-600">
               View all posted accounting entries with debit and credit lines, source type,
               narration, and creator details.
             </p>
@@ -188,7 +168,7 @@ export default function JournalsPage() {
             </div>
           )}
 
-          <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+          <div>
             <Card>
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div>
@@ -200,8 +180,8 @@ export default function JournalsPage() {
                 </div>
               </div>
 
-              <div className="overflow-hidden rounded-2xl border border-slate-200">
-                <table className="w-full text-left text-sm">
+              <div className="hd-register-scroll">
+                <table className="hd-register-table min-w-[850px] w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="px-4 py-3">Date</th>
@@ -209,6 +189,8 @@ export default function JournalsPage() {
                       <th className="px-4 py-3">Narration</th>
                       <th className="px-4 py-3 text-right">Debit</th>
                       <th className="px-4 py-3 text-right">Credit</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Action</th>
                     </tr>
                   </thead>
 
@@ -216,10 +198,7 @@ export default function JournalsPage() {
                     {rows.map((entry) => (
                       <tr
                         key={entry.id}
-                        onClick={() => setSelected(entry)}
-                        className={`cursor-pointer bg-white hover:bg-emerald-50 ${
-                          selected?.id === entry.id ? 'bg-emerald-50' : ''
-                        }`}
+                        className="bg-white hover:bg-slate-50"
                       >
                         <td className="px-4 py-3 text-slate-600">{formatDate(entry.entryDate)}</td>
                         <td className="px-4 py-3">
@@ -233,13 +212,17 @@ export default function JournalsPage() {
                         <td className="px-4 py-3 text-right font-semibold text-slate-900">
                           {money(entry.creditTotal)}
                         </td>
+                        <td className="px-4 py-3 text-slate-600">{entry.status}</td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <Link className="hd-register-action" href={/^JE-\d{4}-\d{6}$/.test(entry.entryNo) ? `/journals/reference/${encodeURIComponent(entry.entryNo)}` : `/journals/reference/JE-PENDING?entryId=${encodeURIComponent(entry.id)}`}>View entry <span aria-hidden="true">›</span></Link>
+                        </td>
                       </tr>
                     ))}
 
                     {!rows.length && (
                       <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
-                          No journal entries found for this period.
+                        <td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">
+                          {loading ? 'Loading journal entries…' : 'No journal entries found for this period.'}
                         </td>
                       </tr>
                     )}
@@ -248,63 +231,6 @@ export default function JournalsPage() {
               </div>
             </Card>
 
-            <Card>
-              <h2 className="text-xl font-bold text-slate-900">Entry detail</h2>
-
-              {!selected && (
-                <p className="mt-4 text-sm text-slate-500">
-                  Select a journal entry from the table to view its debit and credit lines.
-                </p>
-              )}
-
-              {selected && (
-                <div className="mt-4 space-y-4">
-                  <div className="rounded-2xl bg-slate-50 p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      {selected.entryNo}
-                    </p>
-                    <p className="mt-1 font-semibold text-slate-900">{selected.narration}</p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Created by {selected.createdBy} • Status {selected.status}
-                    </p>
-                    {linkedSource?.entryNo === selected.entryNo && linkedSource.businessId === getBusinessId() && (
-                      <p className="mt-2 text-sm">Source: { /^(EXP|PUR|REC|PAY)-\d{4}-\d{6,}$/.test(linkedSource.reference) ? (
-                        <Link className="font-mono text-blue-700 hover:underline" href={`${linkedSource.reference.startsWith('EXP-') ? '/expenses' : linkedSource.reference.startsWith('PUR-') ? '/purchases' : '/cash-bank'}?reference=${encodeURIComponent(linkedSource.reference)}`}>{linkedSource.reference}</Link>
-                      ) : <span className="font-mono">{linkedSource.reference}</span> }</p>
-                    )}
-                  </div>
-
-                  <div className="overflow-hidden rounded-2xl border border-slate-200">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                        <tr>
-                          <th className="px-3 py-2">Account</th>
-                          <th className="px-3 py-2 text-right">Debit</th>
-                          <th className="px-3 py-2 text-right">Credit</th>
-                        </tr>
-                      </thead>
-
-                      <tbody className="divide-y divide-slate-100">
-                        {selected.lines.map((line) => (
-                          <tr key={line.id}>
-                            <td className="px-3 py-2">
-                              <p className="font-semibold text-slate-900">
-                                {line.accountCode} — {line.accountName}
-                              </p>
-                              {line.description && (
-                                <p className="text-xs text-slate-500">{line.description}</p>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-right">{money(line.debit)}</td>
-                            <td className="px-3 py-2 text-right">{money(line.credit)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </Card>
           </div>
         </div>
       </ClientRequired>
