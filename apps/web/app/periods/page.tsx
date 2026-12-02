@@ -1,7 +1,8 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
-import { AppShell } from '@/components/AppShell';
+import Link from 'next/link';
+import { AppShell, useWorkspace } from '@/components/AppShell';
 import { ClientRequired } from '@/components/ClientRequired';
 import { Button, Card, Input, Select } from '@/components/Card';
 import { api, getBusinessId } from '@/lib/api';
@@ -78,6 +79,7 @@ function money(value: number) {
 }
 
 export default function PeriodsPage() {
+  const { firmAccess } = useWorkspace();
   const [data, setData] = useState<Dashboard | null>(null);
   const [conflicts, setConflicts] = useState<CalendarConflicts | null>(null);
   const [correcting, setCorrecting] = useState(false);
@@ -337,6 +339,8 @@ export default function PeriodsPage() {
               equity/capital, locks the period, and repairs next-period opening balances.
             </p>
           </div>
+
+          {firmAccess && <Link href="/opening-balances" className="inline-block rounded-md border bg-white px-4 py-2 text-sm font-medium text-emerald-700">Manage opening balances for this client →</Link>}
 
           {error && (
             <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

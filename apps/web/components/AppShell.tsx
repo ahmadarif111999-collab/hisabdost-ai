@@ -30,7 +30,7 @@ const clientGroups: Group[] = [
   { title: 'Treasury', items: [item('Cash & bank', '/cash-bank')] },
   { title: 'Reports', items: [item('Financial statements', '/financial-statements'), item('Report builder', '/reports'), item('Report requests', '/report-requests'), item('Export history', '/export-history'), item('Compliance', '/compliance')] },
   { title: 'Documents', items: [item('Document vault', '/documents'), item('Missing documents', '/documents?missing=true')] },
-  { title: 'Setup', items: [item('Accounting periods', '/periods'), item('Opening balances', '/opening-balances'), item('AI approvals', '/approvals'), item('Users & access', '/accountant')] },
+  { title: 'Setup', items: [item('Accounting periods', '/periods'), item('AI approvals', '/approvals'), item('Users & access', '/accountant')] },
 ];
 const firmRoutes = new Set(['/firm', '/onboarding', '/account-library']);
 const WorkspaceContext = createContext<Workspace | null>(null);

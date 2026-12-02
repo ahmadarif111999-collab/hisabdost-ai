@@ -1,7 +1,35 @@
-import { EntityType } from '@prisma/client';
-import { IsBoolean, IsEnum, IsOptional, IsString } from 'class-validator';
+import { AccountType, EntityType } from '@prisma/client';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min, MaxLength, Matches, ValidateNested } from 'class-validator';
+
+export class OnboardingAccountDto {
+  @Matches(/^[A-Za-z0-9._-]{1,20}$/) code!: string;
+  @IsString() @MaxLength(120) name!: string;
+  @IsEnum(AccountType) type!: AccountType;
+}
+
+export class OnboardingBalanceDto {
+  @IsString() code!: string;
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1000000000000) debit!: number;
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1000000000000) credit!: number;
+}
+
+export class ClientSetupDto {
+  @Matches(/^[a-zA-Z0-9_-]{16,100}$/) operationId!: string;
+  @IsInt() @Min(1) @Max(12) fiscalYearStartMonth!: number;
+  @IsInt() @Min(1) @Max(31) fiscalYearStartDay!: number;
+  @IsInt() @Min(1900) @Max(9999) earliestFiscalYear!: number;
+  @IsArray() @ArrayMaxSize(300) @IsString({ each: true }) accountCodes!: string[];
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OnboardingAccountDto) additionalAccounts!: OnboardingAccountDto[];
+  @IsArray() @ArrayMaxSize(400) @ValidateNested({ each: true }) @Type(() => OnboardingBalanceDto) openingBalances!: OnboardingBalanceDto[];
+  @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) dashboardMetrics!: string[];
+  @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) dashboardAccountCodes!: string[];
+}
 
 export class CreateBusinessDto {
+  @IsOptional() @ValidateNested() @Type(() => ClientSetupDto)
+  setup?: ClientSetupDto;
+
   @IsString()
   name!: string;
 
