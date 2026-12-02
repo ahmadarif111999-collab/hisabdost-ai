@@ -196,6 +196,48 @@ async function main() {
     await prisma.journalEntry.create({ data: { businessId: roll.id, accountingPeriodId: next.id, entryDate: new Date('2025-07-02'), sourceType: 'opening_balance', narration: 'Explicit manual imported opening adjustment', isSystemGenerated: false, lines: { create: [{ accountId: c.id, debit: 1000 }, { accountId: eq.id, credit: 1000 }] } } });
     assert.equal((await rollAccounting.ledger(user.id, roll.id, c.id)).closingBalance, 38000);
     assert.equal(await prisma.journalEntry.count({ where: { businessId: roll.id, id: snapshot.id } }), 1);
+    // 05B: atomic onboarding and durable same-attempt retry using the existing firm boundary.
+    const onboardingOrg = await prisma.organization.create({ data: { name: `Onboarding CI ${randomUUID()}`, type: 'ACCOUNTANT_FIRM' } });
+    const member = await prisma.organizationMember.create({ data: { organizationId: onboardingOrg.id, userId: user.id, role: 'FIRM_PARTNER' }, include: { organization: true, user: { select: { id: true, name: true, email: true, phone: true } } } });
+    const onboarding = new BusinessesService(prisma);
+    onboarding.ensureFirmUser = async () => member;
+    await prisma.accountTemplate.create({ data: { organizationId: onboardingOrg.id, code: '8877', name: 'Approved custom template', type: 'ASSET' } });
+    const setupOpts = await onboarding.onboardingOptions(user.id);
+    assert(setupOpts.accounts.some(a => a.code === '8877'));
+    const fiscalStart = new Date().getUTCFullYear() - (new Date().getUTCMonth() < 6 ? 1 : 0);
+    const onboardingDto = { name: 'Onboarding CI company', setup: {
+      operationId: randomUUID(), fiscalYearStartMonth: 7, fiscalYearStartDay: 1, earliestFiscalYear: fiscalStart - 1,
+      accountCodes: ['1000','3000','8877'], additionalAccounts: [{ code: '8878', name: 'Custom CI account', type: 'ASSET' as const }],
+      openingBalances: [{ code: '1000', debit: 37000, credit: 0 }, { code: '3000', debit: 0, credit: 37000 }],
+      dashboardMetrics: ['cashBank','profit'], dashboardAccountCodes: ['1000','8878'],
+    } };
+    const [created, replayed] = await Promise.all([onboarding.createClientBusiness(user.id, onboardingDto), onboarding.createClientBusiness(user.id, onboardingDto)]);
+    assert.equal(created.id, replayed.id);
+    assert.equal(await prisma.business.count({ where: { organizationId: onboardingOrg.id } }), 1);
+    assert.equal(created.fiscalYearStartMonth, 7);
+    assert.deepEqual(created.dashboardPreferences, { version: 1, metrics: ['cashBank','profit'], accountCodes: ['1000','8878'] });
+    assert(created.accounts.some(a => a.code === '1100'));
+    assert(created.accounts.some(a => a.code === '8877'));
+    assert(created.accounts.some(a => a.code === '8878'));
+    assert(!created.accounts.some(a => a.code === '5100'));
+    const createdPeriods = await prisma.accountingPeriod.findMany({ where: { businessId: created.id }, orderBy: { startDate: 'asc' } });
+    assert.equal(createdPeriods.length, 2);
+    assert.equal(createdPeriods[0].status, 'AUTO_CLOSED');
+    assert.equal(createdPeriods[1].status, 'OPEN');
+    assert.equal(createdPeriods[0].endDate.getTime() + 1, createdPeriods[1].startDate.getTime());
+    const manualOpening = await prisma.journalEntry.findFirstOrThrow({ where: { businessId: created.id, sourceType: 'opening_balance' } });
+    assert.equal(manualOpening.accountingPeriodId, createdPeriods[0].id);
+    assert.equal(manualOpening.isSystemGenerated, false);
+    assert.equal(await prisma.openingBalance.count({ where: { businessId: created.id } }), 2);
+    assert.match((await prisma.businessReference.findFirstOrThrow({ where: { businessId: created.id, entityType: 'journal', entityId: manualOpening.id } })).referenceNo, /^JE-/);
+    await assert.rejects(onboarding.createClientBusiness(user.id, { ...onboardingDto, name: 'Changed retry' }));
+    await assert.rejects(onboarding.createClientBusiness(user.id, { ...onboardingDto, setup: { ...onboardingDto.setup, operationId: randomUUID(), openingBalances: [{ code: '1000', debit: 1, credit: 0 }] } }));
+    await assert.rejects(onboarding.createClientBusiness(user.id, { ...onboardingDto, setup: { ...onboardingDto.setup, operationId: randomUUID(), dashboardAccountCodes: ['foreign-id'] } }));
+    assert.equal(await prisma.business.count({ where: { organizationId: onboardingOrg.id } }), 1);
+    const skipped = await onboarding.createClientBusiness(user.id, { ...onboardingDto, name: 'No opening balances', setup: { ...onboardingDto.setup, operationId: randomUUID(), earliestFiscalYear: fiscalStart, openingBalances: [] } });
+    assert.equal(await prisma.journalEntry.count({ where: { businessId: skipped.id } }), 0);
+    assert.equal(await prisma.accountingPeriod.count({ where: { businessId: skipped.id } }), 1);
+    console.log('05B client onboarding regression passed.');
     console.log('Carry-forward reporting regression passed.');
     console.log('Phase II fiscal period correction tests passed on isolated CI PostgreSQL.');
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');

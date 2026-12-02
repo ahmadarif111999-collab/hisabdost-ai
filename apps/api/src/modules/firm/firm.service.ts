@@ -155,38 +155,12 @@ export class FirmService {
   }
 
   async createClient(userId: string, dto: CreateClientBusinessDto) {
-    const business = await this.businesses.createClientBusiness(userId, dto);
+    const { clientOwnerEmail, ...business } = dto;
+    return this.businesses.createClientBusiness(userId, business, clientOwnerEmail);
+  }
 
-    if (dto.clientOwnerEmail) {
-      const user = await this.prisma.user.findUnique({
-        where: {
-          email: dto.clientOwnerEmail.toLowerCase().trim(),
-        },
-      });
-
-      if (user) {
-        await this.prisma.businessMember.upsert({
-          where: {
-            businessId_userId: {
-              businessId: business.id,
-              userId: user.id,
-            },
-          },
-          update: {
-            role: 'CLIENT_OWNER',
-            status: 'active',
-          },
-          create: {
-            businessId: business.id,
-            userId: user.id,
-            role: 'CLIENT_OWNER',
-            status: 'active',
-          },
-        });
-      }
-    }
-
-    return business;
+  async onboardingOptions(userId: string) {
+    return this.businesses.onboardingOptions(userId);
   }
 
   async archiveClient(userId: string, businessId: string) {

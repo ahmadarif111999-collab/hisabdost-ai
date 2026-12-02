@@ -43,6 +43,11 @@ export class FirmController {
     return this.firm.clients(user.sub);
   }
 
+  @Get('onboarding-options')
+  onboardingOptions(@CurrentUser() user: RequestUser) {
+    return this.firm.onboardingOptions(user.sub);
+  }
+
   @Post('clients')
   createClient(
     @CurrentUser() user: RequestUser,

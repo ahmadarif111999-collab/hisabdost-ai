@@ -1,5 +1,8 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { AccountType } from '@prisma/client';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { AccountType, Prisma, PeriodStatus } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import { ReferenceNumbersService } from '../reference-numbers/reference-numbers.service';
+import { newPostingReference } from '../../common/accounting-posting.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateBusinessDto } from './dto/create-business.dto';
 
@@ -156,83 +159,128 @@ export class BusinessesService {
     return this.createClientBusiness(userId, dto);
   }
 
-  async createClientBusiness(userId: string, dto: CreateBusinessDto) {
+  // Mandatory posting/control heads used by the existing accounting and invoice services.
+  private readonly onboardingCore = ['1000','1010','1020','1100','2000','3000','3200','4000','5000','5600','6999'];
+  private readonly onboardingMetrics = ['sales','purchases','expenses','profit','cashBank','receivables','payables','missingDocuments','approvals','reportRequests'];
+
+  private async onboardingAccounts(organizationId: string, tx: Prisma.TransactionClient = this.prisma) {
+    const templates = await tx.accountTemplate.findMany({ where: { organizationId, isActive: true }, orderBy: { code: 'asc' } });
+    const defaults = DEFAULT_ACCOUNTS.map(a => ({ ...a, isSystem: true, isActive: true, requiresReview: a.requiresReview ?? false }));
+    const defaultCodes = new Set(defaults.map(a => a.code.toLowerCase()));
+    return [...defaults, ...templates.filter(a => !defaultCodes.has(a.code.toLowerCase())).map(a => ({ code: a.code, name: a.name, type: a.type, description: a.description ?? undefined, isSystem: false, isActive: true, requiresReview: a.isTaxSensitive }))];
+  }
+
+  async onboardingOptions(userId: string) {
     const membership = await this.ensureFirmUser(userId);
+    const actor = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+    return { accounts: await this.onboardingAccounts(membership.organizationId), mandatoryCodes: this.onboardingCore, dashboardMetrics: this.onboardingMetrics, canAssignOwner: !!actor && canGrantClientAccess(actor.email) };
+  }
 
-    const clientCount = await this.prisma.business.count({
-      where: {
-        organizationId: membership.organizationId,
-        status: 'active',
-      },
-    });
-
-    if (clientCount >= membership.organization.clientSlotLimit) {
-      throw new BadRequestException(
-        `Client slot limit reached (${clientCount}/${membership.organization.clientSlotLimit}).`,
-      );
-    }
-
-    const business = await this.prisma.business.create({
-      data: {
-        organizationId: membership.organizationId,
-        name: dto.name,
-        legalName: dto.legalName || dto.name,
-        businessType: dto.businessType,
-        entityType: dto.entityType || 'SOLE_PROPRIETOR',
-        city: dto.city,
-        ntn: dto.ntn,
-        strn: dto.strn,
-        isSalesTaxRegistered: dto.isSalesTaxRegistered ?? false,
-        isWithholdingAgent: dto.isWithholdingAgent ?? false,
-        isSecpRegistered: dto.isSecpRegistered ?? false,
-        status: 'active',
-        accounts: {
-          create: DEFAULT_ACCOUNTS.map((account) => ({
-            code: account.code,
-            name: account.name,
-            type: account.type,
-            description: account.description,
-            isSystem: true,
-            isActive: true,
-            requiresReview: account.requiresReview ?? false,
-          })),
-        },
-        complianceEvents: {
-          create: [
-            {
-              title: 'Monthly bookkeeping close',
-              authority: 'Internal',
-              dueDate: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 5),
-              notes: 'Review sales, purchases, expenses, receipts, receivables, payables, and send to accountant.',
-            },
-          ],
-        },
-      },
-      include: {
-        accounts: true,
-        complianceEvents: true,
-        organization: true,
-      },
-    });
-
-    await this.prisma.auditLog.create({
-      data: {
-        organizationId: membership.organizationId,
-        businessId: business.id,
-        userId,
-        action: 'CLIENT_BUSINESS_CREATED',
-        entityType: 'Business',
-        entityId: business.id,
-        afterJson: {
-          name: business.name,
-          slot: clientCount + 1,
-          limit: membership.organization.clientSlotLimit,
-          firm: membership.organization.name,
-        },
-      },
-    });
-
-    return business;
+  async createClientBusiness(userId: string, dto: CreateBusinessDto, clientOwnerEmail?: string) {
+    const membership = await this.ensureFirmUser(userId);
+    const setup = dto.setup;
+    const name = dto.name.trim();
+    if (setup && !/^[a-zA-Z0-9_-]{16,100}$/.test(setup.operationId)) throw new BadRequestException('Invalid onboarding operation ID.');
+    if (!name) throw new BadRequestException('Company name is required.');
+    const ownerEmail = clientOwnerEmail?.trim().toLowerCase();
+    // Stable exact-request receipt, scoped to the organization and submitting user.
+    const fingerprint = setup ? createHash('sha256').update(JSON.stringify({ dto, ownerEmail })).digest('hex') : null;
+    const references = new ReferenceNumbersService(this.prisma);
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${membership.organizationId} FOR UPDATE`;
+      const organization = await tx.organization.findUniqueOrThrow({ where: { id: membership.organizationId } });
+      const activeMembership = await tx.organizationMember.findFirst({ where: { organizationId: organization.id, userId, status: 'active' } });
+      if (!activeMembership) throw new ForbiddenException('Firm membership is no longer active.');
+      if (setup) {
+        const previous = await tx.auditLog.findFirst({ where: { organizationId: organization.id, userId, action: 'CLIENT_ONBOARDING_COMPLETED', entityType: 'ClientOnboarding', entityId: setup.operationId } });
+        if (previous) {
+          const receipt = previous.afterJson as { fingerprint?: string } | null;
+          if (receipt?.fingerprint !== fingerprint || !previous.businessId) throw new ConflictException('This onboarding attempt was already used with different details. Review the firm client list.');
+          const existing = await tx.business.findFirst({ where: { id: previous.businessId, organizationId: organization.id, status: 'active' }, include: { accounts: true, complianceEvents: true, organization: true } });
+          if (!existing) throw new ConflictException('The previously created client is no longer active.');
+          return existing;
+        }
+      }
+      const clientCount = await tx.business.count({ where: { organizationId: organization.id, status: 'active' } });
+      if (clientCount >= organization.clientSlotLimit) throw new BadRequestException(`Client slot limit reached (${clientCount}/${organization.clientSlotLimit}).`);
+      let ownerId: string | undefined;
+      if (ownerEmail) {
+        if (setup) {
+          const actor = await tx.user.findUnique({ where: { id: userId }, select: { email: true } });
+          if (!actor || !canGrantClientAccess(actor.email)) throw new ForbiddenException('Only the authorized firm administrator can grant client-user access.');
+        }
+        const owner = await tx.user.findUnique({ where: { email: ownerEmail } });
+        if (setup && !owner) throw new BadRequestException('Client owner must register first, or leave the email blank.');
+        ownerId = owner?.id;
+      }
+      const available = setup ? await this.onboardingAccounts(organization.id, tx) : DEFAULT_ACCOUNTS.map(a => ({ ...a, isSystem: true, isActive: true, requiresReview: a.requiresReview ?? false }));
+      let accounts = available;
+      let earliest = 0, current = 0, month = 7, day = 1;
+      let opening: Array<{ code: string; debit: number; credit: number }> = [];
+      if (setup) {
+        month = setup.fiscalYearStartMonth; day = setup.fiscalYearStartDay;
+        if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(day) || day < 1 || day > 31 || new Date(Date.UTC(2025, month - 1, day)).getUTCMonth() !== month - 1) throw new BadRequestException('Choose a fiscal start date valid in every year.');
+        const now = new Date(); current = now.getUTCFullYear();
+        if (now < new Date(Date.UTC(current, month - 1, day))) current--;
+        earliest = setup.earliestFiscalYear;
+        if (!Number.isInteger(earliest) || earliest > current || earliest < current - 20) throw new BadRequestException('Select the current fiscal year or up to 20 preceding years.');
+        const byCode = new Map(available.map(a => [a.code, a]));
+        if (new Set(setup.accountCodes).size !== setup.accountCodes.length || setup.accountCodes.some(c => !byCode.has(c))) throw new BadRequestException('Invalid or duplicate account selection.');
+        const selected = new Set([...setup.accountCodes, ...this.onboardingCore]);
+        accounts = available.filter(a => selected.has(a.code));
+        const usedCodes = new Set(available.map(a => a.code.toLowerCase()));
+        const usedNames = new Set(accounts.map(a => a.name.trim().toLowerCase()));
+        for (const a of setup.additionalAccounts) {
+          if (!/^[A-Za-z0-9._-]{1,20}$/.test(a.code) || !a.name.trim() || usedCodes.has(a.code.toLowerCase()) || usedNames.has(a.name.trim().toLowerCase())) throw new BadRequestException('Additional account codes and names must be distinct from the library and selected heads.');
+          usedCodes.add(a.code.toLowerCase()); usedNames.add(a.name.trim().toLowerCase());
+          accounts.push({ code: a.code, name: a.name.trim(), type: a.type, isSystem: false, isActive: true, requiresReview: /tax|withholding|salary/i.test(a.name) });
+        }
+        const map = new Map(accounts.map(a => [a.code, a]));
+        if (setup.dashboardMetrics.some(m => !this.onboardingMetrics.includes(m)) || setup.dashboardAccountCodes.some(c => !map.has(c))) throw new BadRequestException('Invalid dashboard configuration.');
+        const seen = new Set<string>(); let dr = 0, cr = 0;
+        for (const row of setup.openingBalances) {
+          const a = map.get(row.code);
+          if (!a || !['ASSET','LIABILITY','EQUITY'].includes(a.type) || seen.has(row.code) || !Number.isFinite(row.debit) || !Number.isFinite(row.credit) || row.debit < 0 || row.credit < 0 || row.debit > 1e12 || row.credit > 1e12 || Math.abs(row.debit * 100 - Math.round(row.debit * 100)) > 0.001 || Math.abs(row.credit * 100 - Math.round(row.credit * 100)) > 0.001 || (row.debit > 0 && row.credit > 0)) throw new BadRequestException('Invalid opening balance account or amount. Use one side of a balance-sheet account.');
+          seen.add(row.code);
+          dr += Math.round(row.debit * 100); cr += Math.round(row.credit * 100);
+          if (row.debit || row.credit) opening.push(row);
+        }
+        if (!Number.isSafeInteger(dr) || !Number.isSafeInteger(cr) || dr !== cr) throw new BadRequestException('Opening balances must balance to the paisa.');
+      }
+      const business = await tx.business.create({ data: {
+        organizationId: organization.id, name, legalName: dto.legalName || name, businessType: dto.businessType,
+        entityType: dto.entityType || 'SOLE_PROPRIETOR', city: dto.city, ntn: dto.ntn, strn: dto.strn,
+        isSalesTaxRegistered: dto.isSalesTaxRegistered ?? false, isWithholdingAgent: dto.isWithholdingAgent ?? false,
+        isSecpRegistered: dto.isSecpRegistered ?? false, status: 'active',
+        ...(setup ? { fiscalYearStartMonth: month, fiscalYearStartDay: day, dashboardPreferences: { version: 1, metrics: [...new Set(setup.dashboardMetrics)], accountCodes: [...new Set(setup.dashboardAccountCodes)] } } : {}),
+        accounts: { create: accounts },
+        complianceEvents: { create: [{ title: 'Monthly bookkeeping close', authority: 'Internal', dueDate: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 5), notes: 'Review sales, purchases, expenses, receipts, receivables, payables, and send to accountant.' }] },
+        ...(ownerId ? { members: { create: { userId: ownerId, role: 'CLIENT_OWNER', status: 'active' } } } : {}),
+      }, include: { accounts: true, complianceEvents: true, organization: true } });
+      if (setup) {
+        const accountMap = new Map(business.accounts.map(a => [a.code, a.id]));
+        for (let year = earliest; year <= current; year++) {
+          const startDate = new Date(Date.UTC(year, month - 1, day));
+          const endDate = new Date(Date.UTC(year + 1, month - 1, day) - 1);
+          const past = year < current;
+          const period = await tx.accountingPeriod.create({ data: { businessId: business.id, label: `FY ${year}-${year + 1}`, startDate, endDate, status: past ? PeriodStatus.AUTO_CLOSED : PeriodStatus.OPEN, autoClosedAt: past ? new Date() : null, closedAt: past ? new Date() : null } });
+          await tx.periodCloseLog.create({ data: { businessId: business.id, accountingPeriodId: period.id, performedById: userId, action: past ? 'HISTORICAL_PERIOD_CREATED' : 'PERIOD_CREATED_FOR_ENTRY_DATE', reason: 'Initial client onboarding', afterJson: { label: period.label, startDate: startDate.toISOString(), endDate: endDate.toISOString() } } });
+          if (year === earliest && opening.length) {
+            // Initial import only: no existing journals or opening balances can be overwritten.
+            const rows = opening.map(r => ({ accountId: accountMap.get(r.code)!, debit: r.debit, credit: r.credit }));
+            const narration = `Manual opening balances entered during client onboarding for ${period.label}.`;
+            await tx.openingBalance.createMany({ data: rows.map(r => ({ ...r, businessId: business.id, accountingPeriodId: period.id, narration, createdById: userId })) });
+            const entry = await tx.journalEntry.create({ data: { businessId: business.id, accountingPeriodId: period.id, entryDate: startDate, sourceType: 'opening_balance', sourceId: `period:${period.id}`, narration, status: 'POSTED', isSystemGenerated: false, createdById: userId, lines: { create: rows.map(r => ({ ...r, description: 'Manual opening balance' })) } } });
+            await newPostingReference(tx, references, business.id, 'journal', entry.id, startDate);
+            await tx.periodCloseLog.create({ data: { businessId: business.id, accountingPeriodId: period.id, performedById: userId, action: 'OPENING_BALANCES_MANUAL_POSTED', reason: 'Initial client onboarding', afterJson: { journalId: entry.id, rows } } });
+            await tx.auditLog.create({ data: { organizationId: organization.id, businessId: business.id, userId, action: 'OPENING_BALANCES_MANUAL_POSTED', entityType: 'AccountingPeriod', entityId: period.id, afterJson: { journalId: entry.id, rows } } });
+          }
+        }
+        await tx.auditLog.create({ data: { organizationId: organization.id, businessId: business.id, userId, action: 'CLIENT_ONBOARDING_COMPLETED', entityType: 'ClientOnboarding', entityId: setup.operationId, afterJson: { fingerprint, earliestFiscalYear: earliest, currentFiscalYear: current, accounts: accounts.map(a => a.code), openingRows: opening.length, dashboardMetrics: setup.dashboardMetrics, dashboardAccountCodes: setup.dashboardAccountCodes } } });
+      }
+      await tx.auditLog.create({ data: { organizationId: organization.id, businessId: business.id, userId, action: 'CLIENT_BUSINESS_CREATED', entityType: 'Business', entityId: business.id, afterJson: { name: business.name, slot: clientCount + 1, limit: organization.clientSlotLimit, firm: organization.name } } });
+      return business;
+    }, { maxWait: 5000, timeout: 20000 });
   }
 
   async archiveClientBusiness(userId: string, businessId: string) {

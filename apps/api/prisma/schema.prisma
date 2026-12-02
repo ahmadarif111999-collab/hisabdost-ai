@@ -152,6 +152,7 @@ model Business {
   fiscalYearStartMonth Int                         @default(7)
   fiscalYearStartDay   Int                         @default(1)
   baseCurrency         String                      @default("PKR")
+  dashboardPreferences Json?
   status               String                      @default("active")
   createdAt            DateTime                    @default(now())
   updatedAt            DateTime                    @updatedAt

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
-import { Button, Card, Input, Select } from '@/components/Card';
+import { Button, Card, Input } from '@/components/Card';
 import { api, setBusinessId } from '@/lib/api';
 
 type Client = {
@@ -48,28 +48,16 @@ type InvoiceSummary = {
   status?: string;
 };
 
-const emptyClientForm = {
-  name: '',
-  businessType: 'Retail',
-  entityType: 'SOLE_PROPRIETOR',
-  city: '',
-  ntn: '',
-  strn: '',
-  clientOwnerEmail: '',
-};
-
 const pendingInvoiceStatuses = new Set(['DRAFT', 'SENT', 'OVERDUE']);
 
 export default function FirmPage() {
   const router = useRouter();
   const [data, setData] = useState<Dashboard | null>(null);
   const [pendingInvoices, setPendingInvoices] = useState(0);
-  const [form, setForm] = useState(emptyClientForm);
   const [memberEmail, setMemberEmail] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [creatingClient, setCreatingClient] = useState(false);
   const [invitingMember, setInvitingMember] = useState(false);
   const [archivingClientId, setArchivingClientId] = useState<string | null>(null);
 
@@ -109,34 +97,6 @@ export default function FirmPage() {
   useEffect(() => {
     void load();
   }, []);
-
-  async function addClient(event: FormEvent) {
-    event.preventDefault();
-
-    if (creatingClient) {
-      return;
-    }
-
-    setMessage('');
-    setError('');
-    setCreatingClient(true);
-
-    try {
-      const client = await api<Client>('/firm/clients', {
-        method: 'POST',
-        body: JSON.stringify(form),
-      });
-
-      setBusinessId(client.id);
-      setForm(emptyClientForm);
-      setMessage(`${client.name} client company created.`);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create client');
-    } finally {
-      setCreatingClient(false);
-    }
-  }
 
   async function inviteFirmMember(event: FormEvent) {
     event.preventDefault();
@@ -302,7 +262,7 @@ export default function FirmPage() {
               />
             </div>
 
-            <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+            <div className="grid gap-6">
               <Card>
                 <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
                   <div>
@@ -311,9 +271,10 @@ export default function FirmPage() {
                       Add real beta clients here. Each client keeps separate books.
                     </p>
                   </div>
-                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
-                    {data.clients.length} active
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-semibold text-slate-600">{data.clients.length} active</span>
+                    {clientLimitReached ? <span className="text-sm text-slate-500">Client limit reached</span> : <Link href="/onboarding" className="rounded-md bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">+ Add Client</Link>}
+                  </div>
                 </div>
 
                 <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
@@ -373,8 +334,7 @@ export default function FirmPage() {
                             colSpan={4}
                             className="px-4 py-8 text-center text-sm text-slate-500"
                           >
-                            No clients yet. Add your first test client from the form on the
-                            right.
+                            No clients yet. Use Add Client to configure a new company.
                           </td>
                         </tr>
                       )}
@@ -383,87 +343,7 @@ export default function FirmPage() {
                 </div>
               </Card>
 
-              <Card>
-                <h2 className="text-xl font-bold text-slate-900">Add client company</h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Create a separate company workspace for each SME client.
-                </p>
 
-                <form onSubmit={addClient} className="mt-5 space-y-3">
-                  <Input
-                    placeholder="Client business name"
-                    value={form.name}
-                    onChange={(event) => setForm({ ...form, name: event.target.value })}
-                    required
-                    disabled={creatingClient}
-                  />
-                  <Select
-                    value={form.businessType}
-                    onChange={(event) =>
-                      setForm({ ...form, businessType: event.target.value })
-                    }
-                    disabled={creatingClient}
-                  >
-                    <option>Retail</option>
-                    <option>Restaurant/Cafe</option>
-                    <option>Freelancer</option>
-                    <option>Agency</option>
-                    <option>Import/Export</option>
-                    <option>Services</option>
-                    <option>Medical Store</option>
-                    <option>Clothing Shop</option>
-                  </Select>
-                  <Select
-                    value={form.entityType}
-                    onChange={(event) =>
-                      setForm({ ...form, entityType: event.target.value })
-                    }
-                    disabled={creatingClient}
-                  >
-                    <option value="INDIVIDUAL">Individual</option>
-                    <option value="SOLE_PROPRIETOR">Sole Proprietor</option>
-                    <option value="AOP">AOP</option>
-                    <option value="PVT_LTD">Private Limited</option>
-                  </Select>
-                  <Input
-                    placeholder="City"
-                    value={form.city}
-                    onChange={(event) => setForm({ ...form, city: event.target.value })}
-                    disabled={creatingClient}
-                  />
-                  <Input
-                    placeholder="NTN"
-                    value={form.ntn}
-                    onChange={(event) => setForm({ ...form, ntn: event.target.value })}
-                    disabled={creatingClient}
-                  />
-                  <Input
-                    placeholder="STRN"
-                    value={form.strn}
-                    onChange={(event) => setForm({ ...form, strn: event.target.value })}
-                    disabled={creatingClient}
-                  />
-                  <Input
-                    placeholder="Client owner email optional"
-                    value={form.clientOwnerEmail}
-                    onChange={(event) =>
-                      setForm({ ...form, clientOwnerEmail: event.target.value })
-                    }
-                    disabled={creatingClient}
-                  />
-                  <Button
-                    type="submit"
-                    disabled={creatingClient || clientLimitReached}
-                    className="w-full disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {creatingClient
-                      ? 'Creating...'
-                      : clientLimitReached
-                        ? 'Client limit reached'
-                        : 'Create Client'}
-                  </Button>
-                </form>
-              </Card>
             </div>
 
             <Card>
