@@ -170,6 +170,30 @@ export class BusinessesService {
     return [...defaults, ...templates.filter(a => !defaultCodes.has(a.code.toLowerCase())).map(a => ({ code: a.code, name: a.name, type: a.type, description: a.description ?? undefined, isSystem: false, isActive: true, requiresReview: a.isTaxSensitive }))];
   }
 
+  async updateDashboardPreferences(userId: string, businessId: string, body: unknown) {
+    const membership = await this.getFirmMembershipForBusiness(userId, businessId);
+    if (!membership) throw new ForbiddenException('Firm access to this client is required.');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('Invalid dashboard preferences.');
+    const input = body as { metrics?: unknown; accountCodes?: unknown };
+    const { metrics, accountCodes } = input;
+    if (!Array.isArray(metrics) || metrics.length > this.onboardingMetrics.length || !metrics.every(m => typeof m === 'string' && this.onboardingMetrics.includes(m)) ||
+        !Array.isArray(accountCodes) || accountCodes.length > 500 || !accountCodes.every(c => typeof c === 'string' && c.length > 0 && c.length <= 200)) {
+      throw new BadRequestException('Invalid dashboard metrics or account codes.');
+    }
+    const preferences = { version: 1, metrics: [...new Set<string>(metrics)], accountCodes: [...new Set<string>(accountCodes)] };
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${businessId} FOR UPDATE`;
+      const activeMember = await tx.organizationMember.findFirst({ where: { organizationId: membership.organizationId, userId, status: 'active' } });
+      const business = await tx.business.findFirst({ where: { id: businessId, organizationId: membership.organizationId, status: 'active' }, select: { id: true, dashboardPreferences: true } });
+      if (!activeMember || !business) throw new ForbiddenException('Firm access to this client is required.');
+      const accounts = await tx.account.findMany({ where: { businessId, isActive: true, code: { in: preferences.accountCodes } }, select: { code: true } });
+      if (accounts.length !== preferences.accountCodes.length) throw new BadRequestException('Select active accounts belonging to this client.');
+      await tx.business.update({ where: { id: businessId }, data: { dashboardPreferences: preferences } });
+      await tx.auditLog.create({ data: { organizationId: membership.organizationId, businessId, userId, action: 'DASHBOARD_PREFERENCES_UPDATED', entityType: 'Business', entityId: businessId, ...(business.dashboardPreferences === null ? {} : { beforeJson: business.dashboardPreferences }), afterJson: preferences } });
+      return preferences;
+    });
+  }
+
   async onboardingOptions(userId: string) {
     const membership = await this.ensureFirmUser(userId);
     const actor = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true } });

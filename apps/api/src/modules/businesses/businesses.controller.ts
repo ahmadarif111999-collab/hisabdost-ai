@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser, RequestUser } from '../../common/auth/current-user.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
 import { BusinessesService } from './businesses.service';
@@ -17,6 +17,11 @@ export class BusinessesController {
   @Post()
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateBusinessDto) {
     return this.businesses.create(user.sub, dto);
+  }
+
+  @Patch(':businessId/dashboard-preferences')
+  dashboardPreferences(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string, @Body() body: unknown) {
+    return this.businesses.updateDashboardPreferences(user.sub, businessId, body);
   }
 
   @Get(':businessId')

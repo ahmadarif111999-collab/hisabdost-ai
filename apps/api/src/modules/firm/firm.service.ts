@@ -30,6 +30,7 @@ export class FirmService {
       missingDocuments,
       pendingAccountHeadRequests,
       pendingReportRequests,
+      clientPendingInvoices,
     ] = await Promise.all([
       this.prisma.business.findMany({
         where: {
@@ -70,6 +71,7 @@ export class FirmService {
         where: {
           business: {
             organizationId: membership.organizationId,
+            status: 'active',
           },
           status: 'pending',
         },
@@ -79,6 +81,7 @@ export class FirmService {
         where: {
           business: {
             organizationId: membership.organizationId,
+            status: 'active',
           },
           documentId: null,
         },
@@ -88,6 +91,7 @@ export class FirmService {
         where: {
           business: {
             organizationId: membership.organizationId,
+            status: 'active',
           },
           status: 'pending',
         },
@@ -99,6 +103,7 @@ export class FirmService {
           status: 'pending',
         },
       }),
+      this.prisma.invoice.count({ where: { business: { organizationId: membership.organizationId, status: 'active' }, status: { in: ['DRAFT','SENT','OVERDUE'] } } }),
     ]);
 
     return {
@@ -111,6 +116,7 @@ export class FirmService {
       pendingAccountHeadRequests,
       pendingReportRequests,
       missingDocuments,
+      clientPendingInvoices,
     };
   }
 

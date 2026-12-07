@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Card } from '@/components/Card';
 import { api, getBusinessId } from '@/lib/api';
@@ -42,12 +42,18 @@ export default function ApprovalsPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const loadVersion = useRef(0);
   async function load() {
+    const version = ++loadVersion.current;
+    const selected = getBusinessId();
+    const current = () => version === loadVersion.current && selected === getBusinessId();
+    setActions([]);
     setLoading(true);
     setError('');
 
     try {
       try {
+        if (new URLSearchParams(window.location.search).get('scope') === 'client') throw new Error('Selected-client view');
         const clients = await api<Client[]>('/firm/clients');
         const results = await Promise.allSettled(
           clients.map(async (client) => {
@@ -59,6 +65,7 @@ export default function ApprovalsPage() {
           }),
         );
 
+        if (!current()) return;
         setMode('firm');
         setActions(
           results.flatMap((result) =>
@@ -70,7 +77,8 @@ export default function ApprovalsPage() {
         // Client users cannot load the firm-wide client list.
       }
 
-      const businessId = getBusinessId();
+      if (!current()) return;
+      const businessId = selected;
 
       if (!businessId) {
         setMode('client');
@@ -80,6 +88,7 @@ export default function ApprovalsPage() {
       }
 
       const clientActions = await api<AiAction[]>(`/ai/businesses/${businessId}/actions`);
+      if (!current()) return;
       setMode('client');
       setActions(
         clientActions.map((action) => ({
@@ -88,10 +97,11 @@ export default function ApprovalsPage() {
         })),
       );
     } catch (loadError) {
+      if (!current()) return;
       setActions([]);
       setError(loadError instanceof Error ? loadError.message : 'Could not load approvals');
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }
 
@@ -106,6 +116,7 @@ export default function ApprovalsPage() {
     window.addEventListener('pakbooks-business-changed', load);
 
     return () => {
+      loadVersion.current++;
       window.removeEventListener('pakbooks-business-changed', load);
     };
   }, []);
@@ -131,8 +142,9 @@ export default function ApprovalsPage() {
 
   function changeStatus(nextStatus: StatusFilter) {
     setStatus(nextStatus);
-    const url = nextStatus === 'all' ? '/approvals' : `/approvals?status=${nextStatus}`;
-    window.history.replaceState({}, '', url);
+    const url = new URL(window.location.href);
+    if (nextStatus === 'all') url.searchParams.delete('status'); else url.searchParams.set('status', nextStatus);
+    window.history.replaceState(window.history.state, '', url.pathname + url.search);
   }
 
   async function approve(action: ActionRow) {

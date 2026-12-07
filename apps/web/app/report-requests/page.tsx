@@ -404,11 +404,14 @@ export default function ReportRequestsPage() {
     useState('');
 
   const loadVersion = useRef(0);
+  const [clientScope, setClientScope] = useState(false);
   const [linkedClient, setLinkedClient] = useState<string | null>(null);
   const [linkedReference, setLinkedReference] = useState('');
   async function load() {
     const version = ++loadVersion.current;
     const selectedBusiness = getBusinessId();
+    const scoped = new URLSearchParams(window.location.search).get('scope') === 'client';
+    setClientScope(scoped);
     const current = () => version === loadVersion.current && selectedBusiness === getBusinessId();
     setRequests([]);
     setError('');
@@ -426,6 +429,7 @@ export default function ReportRequestsPage() {
        * references even if they pre-date Phase 4.
        */
       try {
+        if (scoped) throw new Error('Selected-client view');
         const firmResponse =
           await api<
             | ExportRequest[]
@@ -885,7 +889,7 @@ export default function ReportRequestsPage() {
             detail={
               mode ===
               'firm'
-                ? 'Firm-wide queue'
+                ? (clientScope ? 'Selected client queue' : 'Firm-wide queue')
                 : 'Your requests'
             }
           />
