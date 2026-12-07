@@ -1,4 +1,4 @@
-import { CostCentresController } from './cost-centres.controller';
+import { CostCentresController, CostCentreLibraryController } from './cost-centres.controller';
 import { CostCentresService } from './cost-centres.service';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
@@ -10,7 +10,7 @@ import { BusinessesService } from './businesses.service';
 
 @Module({
   imports: [AuthModule, PrismaModule],
-  controllers: [BusinessesController, PartyMastersController, CostCentresController],
+  controllers: [BusinessesController, PartyMastersController, CostCentresController, CostCentreLibraryController],
   providers: [BusinessesService, PartyMastersService, CostCentresService],
   exports: [BusinessesService],
 })

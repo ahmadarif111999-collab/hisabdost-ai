@@ -119,6 +119,7 @@ model Organization {
   members          OrganizationMember[]
   businesses       Business[]
   accountTemplates AccountTemplate[]
+  costCentreTemplateConfigs CostCentreTemplateConfig[]
   reportExports    ReportExportLog[]
   reportRequests   ReportExportRequest[]
 }
@@ -710,4 +711,13 @@ model PostingOperation {
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
   @@id([businessId, userId, operationId])
+}
+
+model CostCentreTemplateConfig {
+  organizationId String
+  templateId String
+  rows Json
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@id([organizationId, templateId])
 }

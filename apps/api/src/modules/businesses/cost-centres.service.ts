@@ -1,3 +1,4 @@
+import { defaultTemplate, importCentres, parseSelection, planImport, selectedRows, templatesFor, validateTemplateRows } from './cost-centre-templates.util';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { lockDimensions } from '../../common/accounting-dimensions.util';
@@ -26,6 +27,52 @@ export class CostCentresService {
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
     const rows = await this.prisma.costCentre.findMany({ where: { businessId }, orderBy: { code: 'asc' } });
     return { businessId, canManage: allowed(access), rows };
+  }
+  async library(userId: string) {
+    const member = await this.businesses.ensureFirmUser(userId);
+    return { templates: await templatesFor(this.prisma, member.organizationId), canManage: ['FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','OWNER','SUPER_ADMIN'].includes(member.role) };
+  }
+  async saveTemplate(userId: string, templateId: string, body: unknown) {
+    const member = await this.businesses.ensureFirmUser(userId);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('Invalid template details.');
+    const input=body as Record<string,unknown>;
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${member.organizationId} FOR UPDATE`;
+      const currentMember=await tx.organizationMember.findFirst({where:{organizationId:member.organizationId,userId,status:'active',role:{in:['FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','OWNER','SUPER_ADMIN']}}});
+      if(!currentMember)throw new ForbiddenException('Firm partner or manager access required.');
+      const prior=(await templatesFor(tx,member.organizationId)).find(t=>t.id===templateId);
+      if(!prior)throw new BadRequestException('Unknown cost centre template.');
+      if(input.revision!==prior.revision)throw new ConflictException('Template changed elsewhere. Refresh and retry.');
+      const rows=input.restore===true?defaultTemplate(templateId):validateTemplateRows(input.rows);
+      await tx.costCentreTemplateConfig.upsert({where:{organizationId_templateId:{organizationId:member.organizationId,templateId}},create:{organizationId:member.organizationId,templateId,rows:rows as Prisma.InputJsonValue},update:{rows:rows as Prisma.InputJsonValue}});
+      await tx.auditLog.create({data:{organizationId:member.organizationId,userId,entityType:'CostCentreTemplate',entityId:templateId,action:'COST_CENTRE_TEMPLATE_UPDATED',beforeJson:prior.rows as Prisma.InputJsonValue,afterJson:rows as Prisma.InputJsonValue}});
+      return {templates:await templatesFor(tx,member.organizationId),canManage:true};
+    });
+  }
+  async clientTemplates(userId:string,businessId:string) {
+    const access=await this.businesses.getUserAccessForBusiness(userId,businessId);
+    if(!allowed(access))throw new ForbiddenException('Cost centre management access is required.');
+    return {templates:await templatesFor(this.prisma,access.business.organizationId)};
+  }
+  async previewImport(userId:string,businessId:string,body:unknown) {
+    const access=await this.businesses.getUserAccessForBusiness(userId,businessId);
+    if(!allowed(access))throw new ForbiddenException('Cost centre management access is required.');
+    const rows=selectedRows(await templatesFor(this.prisma,access.business.organizationId),parseSelection(body));
+    return {plan:planImport(rows,await this.prisma.costCentre.findMany({where:{businessId}}))};
+  }
+  async applyImport(userId:string,businessId:string,body:unknown) {
+    const access=await this.businesses.getUserAccessForBusiness(userId,businessId);
+    if(!allowed(access))throw new ForbiddenException('Cost centre management access is required.');
+    const selection=parseSelection(body);
+    return this.prisma.$transaction(async tx=>{
+      await lockDimensions(tx,businessId);
+      const business=await tx.business.findFirst({where:{id:businessId,status:'active'},select:{organizationId:true}});
+      if(!business)throw new ForbiddenException('Business is not accessible.');
+      const firm=access.firmMembership&&await tx.organizationMember.findFirst({where:{userId,organizationId:business.organizationId,status:'active'}});
+      const client=await tx.businessMember.findFirst({where:{businessId,userId,status:'active',role:{in:roles}}});
+      if(!firm&&!client)throw new ForbiddenException('Cost centre management access is required.');
+      return importCentres(tx,business.organizationId,businessId,userId,selection);
+    },{maxWait:5000,timeout:20000});
   }
   async save(userId: string, businessId: string, body: unknown, id?: string) {
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
