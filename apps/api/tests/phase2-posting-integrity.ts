@@ -433,11 +433,11 @@ async function main() {
     assert.throws(()=>validateTemplateRows([{code:'A',name:'A',parentCode:'B'},{code:'B',name:'B',parentCode:'A'}]),/Circular/);
     const beforeChange=await count();
     const changed=await templateService.saveTemplate(user.id,manufacturing.id,{revision:manufacturing.revision,rows:manufacturing.rows.map(r=>r.code==='CC-001-01'?{...r,name:'People Operations'}:r)});
-    const edited=changed.templates.find(t=>t.id===manufacturing.id)!;
+    const editedTemplate=changed.templates.find(t=>t.id===manufacturing.id)!;
     await assert.rejects(centres.applyImport(user.id,b.id,pick),/changed/);
-    const conflict={...pick,revision:edited.revision,codes:['CC-001-01','CC-005']};
-    assert((await centres.previewImport(user.id,b.id,conflict)).plan.some(r=>r.action==='conflict'));
-    await assert.rejects(centres.applyImport(user.id,b.id,conflict),/conflicts/);
+    const templateImportConflict={...pick,revision:editedTemplate.revision,codes:['CC-001-01','CC-005']};
+    assert((await centres.previewImport(user.id,b.id,templateImportConflict)).plan.some(r=>r.action==='conflict'));
+    await assert.rejects(centres.applyImport(user.id,b.id,templateImportConflict),/conflicts/);
     assert.equal(await prisma.costCentre.count({where:{businessId:b.id,code:'CC-005'}}),0);
     await assert.rejects(templateService.saveTemplate(user.id,manufacturing.id,{revision:manufacturing.revision,restore:true}),/changed/);
     assert.equal((await prisma.costCentre.findUniqueOrThrow({where:{id:imported.id}})).name,imported.name);
