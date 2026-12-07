@@ -52,6 +52,8 @@ type JournalLine = {
   accountCode: string;
 
   accountName: string;
+  costCentreCode?: string | null;
+  costCentreName?: string | null;
 
   accountType: string;
 
@@ -610,6 +612,7 @@ export default function JournalReferencePage() {
                             </td>
 
                             <td className="px-4 py-3 text-slate-600">
+                              {line.costCentreCode&&<div className="mb-1 text-xs font-semibold text-emerald-700">Cost centre: {line.costCentreCode} — {line.costCentreName}</div>}
                               {line.description ||
                                 '-'}
                             </td>

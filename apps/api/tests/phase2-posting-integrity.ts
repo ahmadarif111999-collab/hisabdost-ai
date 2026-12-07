@@ -1,3 +1,5 @@
+import { CostCentresService } from '../src/modules/businesses/cost-centres.service';
+import { FirmService } from '../src/modules/firm/firm.service';
 import { PartyMastersService } from '../src/modules/businesses/party-masters.service';
 import { FinancialStatementsService } from '../src/modules/accounting/financial-statements.service';
 import { AccountingReportingService } from '../src/modules/accounting/accounting-reporting.service';
@@ -355,6 +357,58 @@ async function main() {
     const oldCustomer = await prisma.customer.findUniqueOrThrow({where:{id:i1.customerId!}});
     assert.equal(oldCustomer.name,'Test customer');
     assert.equal((await prisma.invoice.findUniqueOrThrow({where:{id:i1.id}})).customerId,oldCustomer.id);
+    // 08: dimensions are master data, not accounting entries. Use real client permissions.
+    const centres = new CostCentresService(prisma, partyAccess);
+    const ordinaryCount = await count();
+    const rootInput = { code: 'cc-001', name: 'Administration', description: null, parentId: null, isActive: true };
+    const rootCentre = await centres.save(user.id, b.id, rootInput);
+    assert.equal(rootCentre.code, 'CC-001');
+    await assert.rejects(centres.save(user.id,b.id,{...rootInput,code:'CC-001'}), /already exists/);
+    await assert.rejects(centres.save(staff.id,b.id,{...rootInput,code:'CC-002'}));
+    const childInput = { ...rootInput, code:'CC-011', name:'Accounts', parentId:rootCentre.id };
+    const childCentre = await centres.save(user.id,b.id,childInput);
+    await assert.rejects(centres.save(user.id,b.id,{...rootInput,parentId:childCentre.id,expectedUpdatedAt:rootCentre.updatedAt.toISOString()},rootCentre.id), /Circular/);
+    await assert.rejects(centres.save(user.id,b.id,{...rootInput,isActive:false,expectedUpdatedAt:rootCentre.updatedAt.toISOString()},rootCentre.id), /child cost centres/);
+    const foreignCentre = await centres.save(staff.id,other.id,rootInput);
+    await assert.rejects(centres.save(user.id,b.id,{...childInput,code:'CC-012',parentId:foreignCentre.id}));
+    assert(!(await centres.list(user.id,b.id)).rows.some(row=>row.id===foreignCentre.id));
+    assert.equal((await centres.list(staff.id,b.id)).canManage,false);
+    assert.equal(await count(),ordinaryCount);
+    // Existing account creation and approval are reused; no system account is recoded.
+    const realAccounting = new AccountingService(prisma,partyAccess,periods,refs);
+    await assert.rejects(realAccounting.createAccount(user.id,b.id,{name:'Wrong parent',type:'ASSET',parentAccountId:foreign.id}));
+    await assert.rejects(realAccounting.createAccount(user.id,b.id,{name:'Wrong classification',type:'EXPENSE',parentAccountId:ar.id}));
+    const requested = await realAccounting.createAccount(user.id,b.id,{name:'Receivables subsidiary',type:'ASSET',code:'1199',parentAccountId:ar.id});
+    assert(requested.requiresFirmApproval && requested.request);
+    assert.equal(requested.request.suggestedParentAccountId,ar.id);
+    assert.equal(await prisma.account.count({where:{businessId:b.id,code:'1199'}}),0);
+    // Explicit isolated fixture for the same firm approval boundary used in 05B.
+    const approver = new BusinessesService(prisma);
+    const approverMember = await prisma.organizationMember.create({data:{organizationId:org.id,userId:user.id,role:'FIRM_PARTNER'},include:{organization:true,user:{select:{id:true,name:true,email:true,phone:true}}}});
+    approver.ensureFirmUser = async()=>approverMember;
+    const firm = new FirmService(prisma,approver);
+    await assert.rejects(firm.approveAccountHeadRequest(user.id,requested.request.id,{type:'EXPENSE'}));
+    await assert.rejects(firm.approveAccountHeadRequest(user.id,requested.request.id,{code:ar.code}));
+    const approvedChild = await firm.approveAccountHeadRequest(user.id,requested.request.id,{});
+    assert.equal(approvedChild.account.parentAccountId,ar.id);
+    assert.equal((await prisma.account.findUniqueOrThrow({where:{id:ar.id}})).name,ar.name);
+    // Line-level API retains balanced amounts and stable idempotency, including dimensions.
+    const dimensionJournal = { narration:'Dimension journal', operationId:randomUUID(), lines:[{accountId:cash.id,debit:12,credit:0,costCentreId:childCentre.id},{accountId:sales.id,debit:0,credit:12}] };
+    await assert.rejects(accounting.createJournalEntry(user.id,b.id,{...dimensionJournal,operationId:randomUUID(),lines:[{...dimensionJournal.lines[0],costCentreId:foreignCentre.id},dimensionJournal.lines[1]]}));
+    const tagged = await accounting.createJournalEntry(user.id,b.id,dimensionJournal);
+    const retriedTag = await accounting.createJournalEntry(user.id,b.id,dimensionJournal);
+    assert.equal(tagged.entry.id,retriedTag.entry.id);
+    assert.match(tagged.entry.referenceNo,/^JE-/);
+    assert.equal(await prisma.journalLine.count({where:{journalEntryId:tagged.entry.id,costCentreId:childCentre.id}}),1);
+    assert.equal(await prisma.journalLine.count({where:{journalEntryId:tagged.entry.id,costCentreId:null}}),1);
+    await assert.rejects(centres.save(user.id,b.id,{...childInput,parentId:null,expectedUpdatedAt:childCentre.updatedAt.toISOString()},childCentre.id), /historical allocations/);
+    const disabledCentre = await centres.save(user.id,b.id,{...childInput,isActive:false,expectedUpdatedAt:childCentre.updatedAt.toISOString()},childCentre.id);
+    assert.equal(disabledCentre.isActive,false);
+    await assert.rejects(accounting.createJournalEntry(user.id,b.id,{...dimensionJournal,operationId:randomUUID()}), /inactive or foreign/);
+    assert.equal(await prisma.journalLine.count({where:{journalEntryId:tagged.entry.id,costCentreId:childCentre.id}}),1);
+    assert.equal(await count(),ordinaryCount+1);
+    assert.equal(await prisma.auditLog.count({where:{businessId:b.id,entityId:childCentre.id,action:{in:['COST_CENTRE_CREATED','COST_CENTRE_DEACTIVATED']}}}),2);
+    console.log('08 account hierarchy and cost centre regression passed.');
     console.log('07 party masters, permissions, duplicates and posting reuse regression passed.');
     console.log('06 dashboard configuration and client isolation regression passed.');
     console.log('05B client onboarding regression passed.');

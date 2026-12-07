@@ -1,3 +1,4 @@
+import { lockDimensions, validateAccountParent, validateJournalDimensions } from '../../common/accounting-dimensions.util';
 import { findOrCreatePostingParty } from '../../common/party-master.util';
 import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import { BadRequestException, Injectable } from '@nestjs/common';
@@ -45,68 +46,33 @@ export class AccountingService {
   async createAccount(userId: string, businessId: string, dto: CreateAccountDto) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 
-    const similar = await this.findSimilarAccount(businessId, dto.name);
     const isFirmUser = await this.businesses.isFirmUserForBusiness(userId, businessId);
-
-    if (!isFirmUser) {
-      const request = await this.prisma.accountHeadRequest.create({
-        data: {
-          businessId,
-          requestedById: userId,
-          requestedName: dto.name,
-          suggestedName: dto.name,
-          suggestedCode: dto.code,
-          suggestedType: dto.type,
-          suggestedCategory: this.suggestCategory(dto.name),
-          reason: dto.description || 'Client requested this account head from the app/AI assistant.',
-          duplicateAccountId: similar?.id,
-          status: 'pending',
-        },
-      });
-
-      await this.log(
-        userId,
-        businessId,
-        'ACCOUNT_HEAD_REQUEST_CREATED',
-        'AccountHeadRequest',
-        request.id,
-        request,
-      );
-
-      return {
-        message: similar
-          ? `Similar account exists (${similar.name}). Request sent to firm for review.`
-          : 'Account head request sent to firm for approval.',
-        requiresFirmApproval: true,
-        request,
-        similarAccount: similar,
-      };
-    }
-
-    if (similar) {
-      throw new BadRequestException(`Similar account already exists: ${similar.name}`);
-    }
-
-    const code = dto.code || (await this.nextAccountCode(businessId, dto.type));
-
-    const account = await this.prisma.account.create({
-      data: {
-        businessId,
-        code,
-        name: dto.name,
-        type: dto.type,
-        description: dto.description,
-        requiresReview: dto.requiresReview || this.isTaxSensitive(dto.name),
-        isSystem: false,
-      },
+    return this.prisma.$transaction(async tx => {
+      await lockDimensions(tx, businessId);
+      await validateAccountParent(tx, businessId, dto.type, dto.parentAccountId);
+      // Child names may legitimately contain their parent's name. Exact duplicate names still require review.
+      const similar = dto.parentAccountId
+        ? await tx.account.findFirst({ where: { businessId, isActive: true, name: { equals: dto.name.trim(), mode: 'insensitive' } } })
+        : await this.findSimilarAccount(businessId, dto.name, tx);
+      if (!isFirmUser) {
+        const request = await tx.accountHeadRequest.create({ data: {
+          businessId, requestedById: userId, requestedName: dto.name, suggestedName: dto.name,
+          suggestedCode: dto.code, suggestedType: dto.type, suggestedParentAccountId: dto.parentAccountId || null,
+          suggestedCategory: this.suggestCategory(dto.name), reason: dto.description || 'Client requested this account head from the app/AI assistant.',
+          duplicateAccountId: similar?.id, status: 'pending',
+        } });
+        await this.log(userId, businessId, 'ACCOUNT_HEAD_REQUEST_CREATED', 'AccountHeadRequest', request.id, request, tx);
+        return { message: similar ? `Similar account exists (${similar.name}). Request sent to firm for review.` : 'Account head request sent to firm for approval.', requiresFirmApproval: true, request, similarAccount: similar };
+      }
+      if (similar) throw new BadRequestException(`Similar account already exists: ${similar.name}`);
+      const code = dto.code || await this.nextAccountCode(businessId, dto.type, tx);
+      const account = await tx.account.create({ data: {
+        businessId, code, name: dto.name, type: dto.type, description: dto.description,
+        parentAccountId: dto.parentAccountId || null, requiresReview: dto.requiresReview || this.isTaxSensitive(dto.name), isSystem: false,
+      } });
+      await this.log(userId, businessId, 'ACCOUNT_HEAD_CREATED', 'Account', account.id, account, tx);
+      return { message: 'Account head created', account };
     });
-
-    await this.log(userId, businessId, 'ACCOUNT_HEAD_CREATED', 'Account', account.id, account);
-
-    return {
-      message: 'Account head created',
-      account,
-    };
   }
 
   async createSale(userId: string, businessId: string, dto: CreateSaleDto) {
@@ -584,6 +550,7 @@ export class AccountingService {
         const accountIds = [...new Set(dto.lines.map((line) => line.accountId))];
         const count = await tx.account.count({ where: { id: { in: accountIds }, businessId, isActive: true } });
         if (count !== accountIds.length) throw new BadRequestException('Journal contains an inactive or foreign account.');
+        await validateJournalDimensions(tx, businessId, dto.lines);
 
         const entry = await tx.journalEntry.create({
           data: {
@@ -596,6 +563,7 @@ export class AccountingService {
             lines: {
               create: dto.lines.map((line) => ({
                 accountId: line.accountId,
+                costCentreId: line.costCentreId || null,
                 debit: line.debit || 0,
                 credit: line.credit || 0,
                 description: line.description,
@@ -617,6 +585,7 @@ export class AccountingService {
           debitTotal,
           creditTotal,
           period: period.label,
+          dimensions: dto.lines.map(line => ({ accountId: line.accountId, costCentreId: line.costCentreId || null })),
         }, tx);
 
         const entryNo = await newPostingReference(tx, this.references, businessId, 'journal', entry.id, entryDate);
@@ -1574,10 +1543,10 @@ export class AccountingService {
     return match || accounts['5600'] || accounts['6999'];
   }
 
-  private async findSimilarAccount(businessId: string, name: string) {
+  private async findSimilarAccount(businessId: string, name: string, tx: Prisma.TransactionClient = this.prisma) {
     const normalized = name.toLowerCase().trim();
 
-    const accounts = await this.prisma.account.findMany({
+    const accounts = await tx.account.findMany({
       where: {
         businessId,
         isActive: true,
@@ -1595,7 +1564,7 @@ export class AccountingService {
     );
   }
 
-  private async nextAccountCode(businessId: string, type: AccountType) {
+  private async nextAccountCode(businessId: string, type: AccountType, tx: Prisma.TransactionClient = this.prisma) {
     const bases: Record<AccountType, number> = {
       ASSET: 1000,
       LIABILITY: 2000,
@@ -1604,7 +1573,7 @@ export class AccountingService {
       EXPENSE: 5000,
     };
 
-    const accounts = await this.prisma.account.findMany({
+    const accounts = await tx.account.findMany({
       where: {
         businessId,
         type,

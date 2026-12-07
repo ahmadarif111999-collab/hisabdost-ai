@@ -159,6 +159,7 @@ model Business {
   organization         Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   members              BusinessMember[]
   accounts             Account[]
+  costCentres          CostCentre[]
   customers            Customer[]
   vendors              Vendor[]
   invoices             Invoice[]
@@ -208,6 +209,7 @@ model Account {
   requiresReview  Boolean          @default(false)
   createdAt       DateTime         @default(now())
   business        Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  requestedAsParent AccountHeadRequest[] @relation("RequestedParentAccount")
   parent          Account?         @relation("AccountParent", fields: [parentAccountId], references: [id])
   children        Account[]        @relation("AccountParent")
   journalLines    JournalLine[]
@@ -363,8 +365,31 @@ model JournalLine {
   partyType      String?
   partyId        String?
   description    String?
+  costCentreId   String?
+  costCentre     CostCentre? @relation(fields: [costCentreId], references: [id], onDelete: Restrict)
   journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
   account        Account      @relation(fields: [accountId], references: [id])
+
+  @@index([costCentreId])
+}
+
+model CostCentre {
+  id          String @id @default(cuid())
+  businessId  String
+  code        String
+  name        String
+  description String?
+  parentId    String?
+  isActive    Boolean @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  parent      CostCentre? @relation("CostCentreHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children    CostCentre[] @relation("CostCentreHierarchy")
+  journalLines JournalLine[]
+
+  @@unique([businessId, code])
+  @@index([businessId, parentId])
 }
 
 model AccountingPeriod {
@@ -551,6 +576,8 @@ model AccountHeadRequest {
   suggestedName      String
   suggestedCode      String?
   suggestedType      AccountType
+  suggestedParentAccountId String?
+  suggestedParentAccount Account? @relation("RequestedParentAccount", fields: [suggestedParentAccountId], references: [id], onDelete: Restrict)
   suggestedCategory  String?
   reason             String?
   duplicateAccountId String?

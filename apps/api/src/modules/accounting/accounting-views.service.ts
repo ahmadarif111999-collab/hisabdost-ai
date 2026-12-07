@@ -267,6 +267,7 @@ export class AccountingViewsService {
           lines: {
             include: {
               account: true,
+              costCentre: { select: { code: true, name: true, businessId: true } },
             },
             orderBy: {
               id: 'asc',
@@ -373,6 +374,8 @@ export class AccountingViewsService {
         entry.lines.map(
           (line) => ({
             id: line.id,
+            costCentreCode: line.costCentre?.businessId === businessId ? line.costCentre.code : null,
+            costCentreName: line.costCentre?.businessId === businessId ? line.costCentre.name : null,
             accountId:
               line.accountId,
             accountCode:

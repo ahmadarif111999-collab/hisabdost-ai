@@ -24,7 +24,7 @@ const firmGroups: Group[] = [
 ];
 const clientGroups: Group[] = [
   { title: 'Overview', items: [item('Client dashboard', '/dashboard')] },
-  { title: 'Accounting', items: [item('Transactions', '/transactions'), item('Journals', '/journals'), item('Chart of accounts', '/accounts'), item('General ledgers', '/ledgers')] },
+  { title: 'Accounting', items: [item('Transactions', '/transactions'), item('Journals', '/journals'), item('Chart of accounts', '/accounts'), item('Cost centres', '/cost-centres'), item('General ledgers', '/ledgers')] },
   { title: 'Sales', items: [item('Customers', '/customers'), item('Invoices', '/invoices')] },
   { title: 'Purchasing', items: [item('Vendors', '/vendors'), item('Purchase register', '/purchases'), item('Expense register', '/expenses')] },
   { title: 'Treasury', items: [item('Cash & bank', '/cash-bank')] },

@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { AccountType } from '@prisma/client';
+import { AccountType, Prisma } from '@prisma/client';
+import { lockDimensions, validateAccountParent } from '../../common/accounting-dimensions.util';
 import { BusinessesService } from '../businesses/businesses.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -336,6 +337,7 @@ export class FirmService {
         createdAt: 'desc',
       },
       include: {
+        suggestedParentAccount: { select: { code: true, name: true } },
         business: {
           select: {
             id: true,
@@ -367,11 +369,15 @@ export class FirmService {
   ) {
     const membership = await this.businesses.ensureFirmUser(userId);
 
-    const request = await this.prisma.accountHeadRequest.findFirst({
+    const initial = await this.prisma.accountHeadRequest.findFirst({ where: { id: requestId, business: { organizationId: membership.organizationId, status: 'active' } } });
+    if (!initial) throw new NotFoundException('Account head request not found');
+    return this.prisma.$transaction(async tx => {
+    await lockDimensions(tx, initial.businessId);
+    const request = await tx.accountHeadRequest.findFirst({
       where: {
         id: requestId,
         business: {
-          organizationId: membership.organizationId,
+          organizationId: membership.organizationId, status: 'active',
         },
       },
     });
@@ -387,38 +393,28 @@ export class FirmService {
     const code =
       dto.code ||
       request.suggestedCode ||
-      (await this.nextAccountCode(request.businessId, dto.type || request.suggestedType));
+      (await this.nextAccountCode(request.businessId, dto.type || request.suggestedType, tx));
 
     const name = dto.name || request.suggestedName;
     const type = (dto.type || request.suggestedType) as AccountType;
 
-    const account = await this.prisma.account.upsert({
-      where: {
-        businessId_code: {
-          businessId: request.businessId,
-          code,
-        },
-      },
-      update: {
-        name,
-        type,
-        requiresReview: this.isTaxSensitive(name),
-        description: request.reason,
-      },
-      create: {
-        businessId: request.businessId,
-        code,
-        name,
-        type,
-        description: request.reason,
-        isSystem: false,
-        requiresReview: this.isTaxSensitive(name),
-      },
-    });
+    await validateAccountParent(tx, request.businessId, type, request.suggestedParentAccountId);
+    const existing = await tx.account.findUnique({ where: { businessId_code: { businessId: request.businessId, code } }, include: { _count: { select: { children: true } } } });
+    if (existing && (request.suggestedParentAccountId || existing.parentAccountId || existing._count.children || existing.isSystem)) {
+      throw new BadRequestException('Account code belongs to a protected or hierarchical account. Choose an unused code.');
+    }
+    const createData = { businessId: request.businessId, code, name, type, description: request.reason, parentAccountId: request.suggestedParentAccountId, isSystem: false, requiresReview: this.isTaxSensitive(name) };
+    const account = request.suggestedParentAccountId
+      ? await tx.account.create({ data: createData })
+      : await tx.account.upsert({
+          where: { businessId_code: { businessId: request.businessId, code } },
+          update: { name, type, requiresReview: this.isTaxSensitive(name), description: request.reason },
+          create: createData,
+        });
 
-    const updated = await this.prisma.accountHeadRequest.update({
+    const updated = await tx.accountHeadRequest.update({
       where: {
-        id: requestId,
+        id: requestId, status: 'pending',
       },
       data: {
         status: 'approved',
@@ -436,7 +432,7 @@ export class FirmService {
       },
     });
 
-    await this.prisma.auditLog.create({
+    await tx.auditLog.create({
       data: {
         organizationId: membership.organizationId,
         businessId: request.businessId,
@@ -456,6 +452,7 @@ export class FirmService {
       request: updated,
       account,
     };
+    });
   }
 
   async rejectAccountHeadRequest(userId: string, requestId: string, dto: RejectRequestDto) {
@@ -474,9 +471,10 @@ export class FirmService {
       throw new NotFoundException('Account head request not found');
     }
 
+    if (request.status !== 'pending') throw new BadRequestException('Only pending requests can be rejected');
     const updated = await this.prisma.accountHeadRequest.update({
       where: {
-        id: requestId,
+        id: requestId, status: 'pending',
       },
       data: {
         status: 'rejected',
@@ -594,7 +592,7 @@ export class FirmService {
     );
   }
 
-  private async nextAccountCode(businessId: string, type: AccountType) {
+  private async nextAccountCode(businessId: string, type: AccountType, tx: Prisma.TransactionClient = this.prisma) {
     const bases: Record<AccountType, number> = {
       ASSET: 1000,
       LIABILITY: 2000,
@@ -603,7 +601,7 @@ export class FirmService {
       EXPENSE: 5000,
     };
 
-    const accounts = await this.prisma.account.findMany({
+    const accounts = await tx.account.findMany({
       where: {
         businessId,
         type,

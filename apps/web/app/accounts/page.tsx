@@ -12,6 +12,7 @@ type Account = {
   name: string;
   type: string;
   description?: string;
+  parentAccountId?: string | null;
   requiresReview?: boolean;
   isSystem?: boolean;
 };
@@ -65,8 +66,11 @@ export default function AccountsPage() {
     name: '',
     type: 'EXPENSE',
     description: '',
+    parentAccountId: '',
   });
 
+  const [treeView, setTreeView] = useState(false);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [taxOnly, setTaxOnly] = useState(false);
@@ -123,6 +127,23 @@ export default function AccountsPage() {
     }))
     .filter((group) => group.rows.length > 0);
 
+  const treeRows: Array<{account:Account; depth:number; hasChildren:boolean}> = [];
+  const seen = new Set<string>();
+  const matching = new Set(filteredAccounts.map(a=>a.id));
+  function visit(account:Account,depth:number) {
+    if(seen.has(account.id)) return; seen.add(account.id);
+    const children=accounts.filter(a=>a.parentAccountId===account.id);
+    if(matching.has(account.id)) treeRows.push({account,depth,hasChildren:!!children.length});
+    for(const child of children) visit(child,depth+1);
+  }
+  for(const a of accounts.filter(a=>!a.parentAccountId||!accounts.some(p=>p.id===a.parentAccountId))) visit(a,0);
+  for(const a of accounts) visit(a,0);
+  const displayed = treeView ? treeRows.filter(({account})=>{
+    if(search.trim())return true;
+    let parent=account.parentAccountId; const checked=new Set<string>();
+    while(parent&&!checked.has(parent)){if(collapsed.includes(parent))return false;checked.add(parent);parent=accounts.find(a=>a.id===parent)?.parentAccountId;}
+    return true;
+  }) : grouped.flatMap(group=>group.rows).map(account=>({account,depth:0,hasChildren:false}));
   const taxHeadsCount = accounts.filter(isTaxOrReviewHead).length;
   const systemHeadsCount = accounts.filter((account) => account.isSystem).length;
   const customHeadsCount = accounts.filter((account) => !account.isSystem).length;
@@ -192,18 +213,19 @@ export default function AccountsPage() {
     setCreatingManual(true);
 
     try {
-      await api(`/accounting/businesses/${businessId}/accounts`, {
+      const result = await api<{message?:string}>(`/accounting/businesses/${businessId}/accounts`, {
         method: 'POST',
-        body: JSON.stringify(manual),
+        body: JSON.stringify({...manual,parentAccountId:manual.parentAccountId||undefined}),
       });
 
       setManual({
         name: '',
         type: 'EXPENSE',
         description: '',
+        parentAccountId: '',
       });
 
-      setMessage('Account head created.');
+      setMessage(result.message || 'Account head request submitted.');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create account head');
@@ -300,6 +322,7 @@ export default function AccountsPage() {
                 </label>
               </div>
 
+              <div className="mt-3 flex gap-3 text-sm"><button type="button" className={!treeView?"font-bold text-emerald-700":"text-slate-600"} onClick={()=>setTreeView(false)}>List view</button><button type="button" className={treeView?"font-bold text-emerald-700":"text-slate-600"} onClick={()=>setTreeView(true)}>Tree view</button>{treeView&&<button type="button" onClick={()=>setCollapsed([])}>Expand all</button>}</div>
               <div className="hd-register-scroll mt-5" tabIndex={0} role="region" aria-label="Scrollable chart of accounts">
                 <table className="hd-register-table min-w-[560px] w-full text-left text-sm">
                         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
@@ -312,7 +335,7 @@ export default function AccountsPage() {
                         </thead>
 
                   <tbody className="divide-y divide-slate-100">
-                    {grouped.flatMap(group => group.rows).map(account => {
+                    {displayed.map(({account,depth,hasChildren}) => {
                       const taxSensitive = isTaxOrReviewHead(account);
 
                             return (
@@ -322,7 +345,7 @@ export default function AccountsPage() {
                                 </td>
 
                                 <td className="px-4 py-3">
-                                  <p className="font-semibold text-slate-900">{account.name}</p>
+                                  <div className="flex items-center gap-2 font-semibold text-slate-900" style={{paddingLeft:Math.min(depth,10)*16}}>{treeView&&hasChildren&&<button type="button" aria-expanded={!collapsed.includes(account.id)} aria-label={collapsed.includes(account.id)?"Expand":"Collapse"} onClick={()=>setCollapsed(old=>old.includes(account.id)?old.filter(id=>id!==account.id):[...old,account.id])}>{collapsed.includes(account.id)?"▸":"▾"}</button>}{account.name}</div>
                                   {account.description && (
                                     <p className="mt-1 text-xs text-slate-500">
                                       {account.description}
@@ -431,7 +454,7 @@ export default function AccountsPage() {
 
                   <Select
                     value={manual.type}
-                    onChange={(e) => setManual({ ...manual, type: e.target.value })}
+                    onChange={(e) => setManual({ ...manual, type: e.target.value, parentAccountId: '' })}
                     disabled={creatingManual}
                   >
                     <option>ASSET</option>
@@ -441,6 +464,7 @@ export default function AccountsPage() {
                     <option>EXPENSE</option>
                   </Select>
 
+                  <label className="block text-sm">Parent account (optional)<Select value={manual.parentAccountId} disabled={creatingManual} onChange={e=>setManual({...manual,parentAccountId:e.target.value})}><option value="">No parent</option>{accounts.filter(a=>a.type===manual.type&&!a.requiresReview).map(a=><option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</Select></label>
                   <Input
                     placeholder="Description"
                     value={manual.description}

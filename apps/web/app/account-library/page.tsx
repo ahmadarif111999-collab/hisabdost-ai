@@ -21,6 +21,7 @@ type AccountHeadRequest = {
   id: string;
   requestedName: string;
   suggestedName: string;
+  suggestedParentAccount?: {code:string;name:string}|null;
   suggestedCode?: string;
   suggestedType: string;
   status: string;
@@ -478,6 +479,7 @@ export default function AccountLibraryPage() {
                       {request.requestedBy?.name || request.requestedBy?.email || 'Client user'}
                     </p>
 
+                    {request.suggestedParentAccount&&<p className="mt-1 text-xs text-slate-600">Parent: {request.suggestedParentAccount.code} — {request.suggestedParentAccount.name}</p>}
                     {request.reason && (
                       <p className="mt-2 text-sm text-slate-600">{request.reason}</p>
                     )}
