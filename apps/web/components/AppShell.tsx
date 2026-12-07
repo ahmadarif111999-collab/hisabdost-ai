@@ -25,8 +25,8 @@ const firmGroups: Group[] = [
 const clientGroups: Group[] = [
   { title: 'Overview', items: [item('Client dashboard', '/dashboard')] },
   { title: 'Accounting', items: [item('Transactions', '/transactions'), item('Journals', '/journals'), item('Chart of accounts', '/accounts'), item('General ledgers', '/ledgers')] },
-  { title: 'Sales', items: [item('Invoices', '/invoices')] },
-  { title: 'Purchasing', items: [item('Purchase register', '/purchases'), item('Expense register', '/expenses')] },
+  { title: 'Sales', items: [item('Customers', '/customers'), item('Invoices', '/invoices')] },
+  { title: 'Purchasing', items: [item('Vendors', '/vendors'), item('Purchase register', '/purchases'), item('Expense register', '/expenses')] },
   { title: 'Treasury', items: [item('Cash & bank', '/cash-bank')] },
   { title: 'Reports', items: [item('Financial statements', '/financial-statements'), item('Report builder', '/reports'), item('Report requests', '/report-requests'), item('Export history', '/export-history'), item('Compliance', '/compliance')] },
   { title: 'Documents', items: [item('Document vault', '/documents'), item('Missing documents', '/documents?missing=true')] },
