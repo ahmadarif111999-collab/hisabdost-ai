@@ -85,6 +85,9 @@ jobs:
       - name: Build shared package
         run: pnpm --filter @pakbooks/shared build
 
+      - name: Verify shared tax identifier formats
+        run: node packages/shared/tax-identifiers.test.cjs
+
       - name: Build backend
         run: pnpm --filter @pakbooks/api build
 

@@ -1,3 +1,4 @@
+import { cleanTaxIdentifier, taxIdentifierErrors } from '@pakbooks/shared/tax-identifiers.cjs';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -16,7 +17,7 @@ function profile(body: unknown): Profile {
     if (value != null && typeof value !== 'string') throw new BadRequestException(`Invalid ${key}.`);
     const clean = typeof value === 'string' ? value.trim() : '';
     const limit = key === 'address' ? 1000 : key === 'email' ? 254 : key === 'code' || key === 'ntn' || key === 'strn' || key === 'phone' ? 60 : 200;
-    if (clean.length > limit) throw new BadRequestException(`${key} is too long.`);
+    if (key !== 'ntn' && key !== 'strn' && clean.length > limit) throw new BadRequestException(`${key} is too long.`);
     data[key] = clean || null;
   }
   if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) throw new BadRequestException('Invalid email address.');
@@ -81,6 +82,12 @@ export class PartyMastersService {
       const previous = id ? rows.find(row => row.id === id) : undefined;
       if (id && !previous) throw new NotFoundException('Party not found in this company.');
       if (previous && previous.updatedAt.toISOString() !== new Date(expected as string).toISOString()) throw new ConflictException('Party was updated elsewhere. Refresh and try again.');
+      const taxInput = { ntn: input.ntn, strn: input.strn, isSalesTaxRegistered: data.isSalesTaxRegistered };
+      const taxErrors = taxIdentifierErrors(taxInput, previous);
+      const taxError = Object.values(taxErrors)[0];
+      if (taxError) throw new BadRequestException(taxError);
+      // Preserve an exact unchanged historical identifier, even if it predates these rules.
+      for (const key of ['ntn', 'strn'] as const) data[key] = previous && input[key] === previous[key] ? previous[key] : cleanTaxIdentifier(input[key]);
       if ((!previous || partyKey(previous.name) !== partyKey(data.name)) && rows.some(row => row.id !== id && partyKey(row.name) === partyKey(data.name))) throw new ConflictException('A party with this name already exists, including inactive records. Open that record instead.');
       if (data.code && (!previous?.code || partyKey(previous.code) !== partyKey(data.code)) && rows.some(row => row.id !== id && row.code && partyKey(row.code) === partyKey(data.code!))) throw new ConflictException('This party code already exists.');
       if (data.defaultAccountId && !(await eligibleAccounts(tx, businessId, kind)).some(a => a.id === data.defaultAccountId)) throw new BadRequestException('Select an active, approved account of the correct type belonging to this company.');
