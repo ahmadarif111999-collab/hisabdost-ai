@@ -134,6 +134,10 @@ export class CreatePaymentDto {
 }
 
 export class CreateAccountDto {
+  @IsOptional()
+  @IsString()
+  parentAccountId?: string;
+
   @IsString()
   name!: string;
 
@@ -153,6 +157,10 @@ export class CreateAccountDto {
 }
 
 export class JournalLineDto {
+  @IsOptional()
+  @IsString()
+  costCentreId?: string;
+
   @IsString()
   accountId!: string;
 
