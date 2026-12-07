@@ -212,7 +212,14 @@ async function main() {
       openingBalances: [{ code: '1000', debit: 37000, credit: 0 }, { code: '3000', debit: 0, credit: 37000 }],
       dashboardMetrics: ['cashBank','profit'], dashboardAccountCodes: ['1000','8878'],
     } };
-    const [created, replayed] = await Promise.all([onboarding.createClientBusiness(user.id, onboardingDto), onboarding.createClientBusiness(user.id, onboardingDto)]);
+    await assert.rejects(onboarding.createClientBusiness(user.id, { ...onboardingDto, ntn: '123456' }), /7-digit NTN/);
+    await assert.rejects(onboarding.createClientBusiness(user.id, { ...onboardingDto, entityType: 'PVT_LTD', ntn: '1234512345671' }), /7-digit NTN/);
+    await assert.rejects(onboarding.createClientBusiness(user.id, { ...onboardingDto, isSalesTaxRegistered: true }), /STRN is required/);
+    assert.equal(await prisma.business.count({ where: { organizationId: onboardingOrg.id } }), 0);
+    const validTaxDto = { ...onboardingDto, ntn: '0012345', strn: '0000123456789', isSalesTaxRegistered: true };
+    const [created, replayed] = await Promise.all([onboarding.createClientBusiness(user.id, validTaxDto), onboarding.createClientBusiness(user.id, validTaxDto)]);
+    assert.equal(created.ntn, '0012345');
+    assert.equal(created.strn, '0000123456789');
     assert.equal(created.id, replayed.id);
     assert.equal(await prisma.business.count({ where: { organizationId: onboardingOrg.id } }), 1);
     assert.equal(created.fiscalYearStartMonth, 7);
@@ -283,6 +290,14 @@ async function main() {
     const payable = await prisma.account.findUniqueOrThrow({ where: { businessId_code: { businessId: b.id, code: '2000' } } });
     const startPartyJournals = await count();
     const customerInput = { name: '  City   Traders ', code: 'C-001', contactPerson: 'Accounts team', phone: '03000000000', email: 'accounts@example.invalid', ntn: '0012345', strn: '0000123456789', isSalesTaxRegistered: true, paymentTermsDays: 30, defaultAccountId: ar.id, address: 'Test address', isActive: true };
+    await assert.rejects(partyMasters.save(user.id, b.id, 'customer', { ...customerInput, ntn: '123456' }), /7-digit NTN/);
+    await assert.rejects(partyMasters.save(user.id, b.id, 'vendor', { name: 'Invalid STRN', strn: '1234567' }), /13-digit federal STRN/);
+    await assert.rejects(partyMasters.save(user.id, b.id, 'vendor', { name: 'Missing STRN', isSalesTaxRegistered: true }), /STRN is required/);
+    const legacyTaxParty = await prisma.customer.create({ data: { businessId: b.id, name: 'Legacy tax fixture', ntn: 'legacy invalid', strn: 'old' } });
+    const legacyPayload = { name: legacyTaxParty.name, code:null, contactPerson:null, phone:null, email:null, ntn:legacyTaxParty.ntn, strn:legacyTaxParty.strn, address:null, defaultAccountId:null, isSalesTaxRegistered:legacyTaxParty.isSalesTaxRegistered, paymentTermsDays:null, isActive:true, expectedUpdatedAt:legacyTaxParty.updatedAt.toISOString() };
+    const preserved = await partyMasters.save(user.id,b.id,'customer',{...legacyPayload,contactPerson:'Updated only'},legacyTaxParty.id);
+    assert.equal(preserved.ntn,'legacy invalid'); assert.equal(preserved.strn,'old');
+    await assert.rejects(partyMasters.save(user.id,b.id,'customer',{...legacyPayload,ntn:'still invalid',expectedUpdatedAt:preserved.updatedAt.toISOString()},legacyTaxParty.id), /7-digit NTN/);
     const party = await partyMasters.save(user.id, b.id, 'customer', customerInput);
     assert.equal(party.name, 'City Traders');
     assert.equal(party.ntn, '0012345');

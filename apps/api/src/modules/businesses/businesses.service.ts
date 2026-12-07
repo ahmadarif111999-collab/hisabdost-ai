@@ -1,3 +1,4 @@
+import { cleanTaxIdentifier, taxIdentifierErrors } from '@pakbooks/shared/tax-identifiers.cjs';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AccountType, Prisma, PeriodStatus } from '@prisma/client';
 import { createHash } from 'node:crypto';
@@ -225,6 +226,9 @@ export class BusinessesService {
           return existing;
         }
       }
+      const taxErrors = taxIdentifierErrors({ ...dto, entityType: dto.entityType || 'SOLE_PROPRIETOR', isSalesTaxRegistered: dto.isSalesTaxRegistered ?? false });
+      const taxError = Object.values(taxErrors)[0];
+      if (taxError) throw new BadRequestException(taxError);
       const clientCount = await tx.business.count({ where: { organizationId: organization.id, status: 'active' } });
       if (clientCount >= organization.clientSlotLimit) throw new BadRequestException(`Client slot limit reached (${clientCount}/${organization.clientSlotLimit}).`);
       let ownerId: string | undefined;
@@ -273,7 +277,7 @@ export class BusinessesService {
       }
       const business = await tx.business.create({ data: {
         organizationId: organization.id, name, legalName: dto.legalName || name, businessType: dto.businessType,
-        entityType: dto.entityType || 'SOLE_PROPRIETOR', city: dto.city, ntn: dto.ntn, strn: dto.strn,
+        entityType: dto.entityType || 'SOLE_PROPRIETOR', city: dto.city, ntn: cleanTaxIdentifier(dto.ntn), strn: cleanTaxIdentifier(dto.strn),
         isSalesTaxRegistered: dto.isSalesTaxRegistered ?? false, isWithholdingAgent: dto.isWithholdingAgent ?? false,
         isSecpRegistered: dto.isSecpRegistered ?? false, status: 'active',
         ...(setup ? { fiscalYearStartMonth: month, fiscalYearStartDay: day, dashboardPreferences: { version: 1, metrics: [...new Set(setup.dashboardMetrics)], accountCodes: [...new Set(setup.dashboardAccountCodes)] } } : {}),

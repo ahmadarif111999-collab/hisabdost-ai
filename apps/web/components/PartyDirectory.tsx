@@ -6,6 +6,7 @@ import { useWorkspace } from '@/components/AppShell';
 import { ClientRequired } from '@/components/ClientRequired';
 import { Button, Card, Input, Select } from '@/components/Card';
 import { api } from '@/lib/api';
+import { taxIdentifierErrors } from '@pakbooks/shared/tax-identifiers.cjs';
 
 type Kind = 'customer' | 'vendor';
 type Profile = { name: string; code: string | null; contactPerson: string | null; phone: string | null; email: string | null; ntn: string | null; strn: string | null; address: string | null; isSalesTaxRegistered: boolean | null; paymentTermsDays: number | null; defaultAccountId: string | null; isActive: boolean };
@@ -14,7 +15,7 @@ type Account = { id: string; code: string; name: string };
 type Directory = { businessId: string; kind: Kind; canManage: boolean; rows: Party[]; accounts: Account[] };
 type Draft = Profile & { id?: string; expectedUpdatedAt?: string };
 const blank = (): Draft => ({ name: '', code: null, contactPerson: null, phone: null, email: null, ntn: null, strn: null, address: null, isSalesTaxRegistered: null, paymentTermsDays: null, defaultAccountId: null, isActive: true });
-const fields = [['name','Display / legal name',200],['code','Party code (optional)',60],['contactPerson','Contact person',200],['phone','Phone',60],['email','Email',254],['ntn','NTN',60],['strn','STRN',60]] as const;
+const fields = [['name','Display / legal name',200],['code','Party code (optional)',60],['contactPerson','Contact person',200],['phone','Phone',60],['email','Email',254]] as const;
 function toDraft(row: Party): Draft {
   const { id, name, code, contactPerson, phone, email, ntn, strn, address, isSalesTaxRegistered, paymentTermsDays, defaultAccountId, isActive, updatedAt } = row;
   return { id, name, code, contactPerson, phone, email, ntn, strn, address, isSalesTaxRegistered, paymentTermsDays, defaultAccountId, isActive, expectedUpdatedAt: updatedAt };
@@ -57,6 +58,8 @@ function DirectoryWorkspace({ businessId, kind }: { businessId: string; kind: Ki
     event.preventDefault();
     if (!draft || !data?.canManage || inFlight.current) return;
     const { id, ...payload } = draft;
+    const taxError = Object.values(taxIdentifierErrors(draft, data.rows.find(row=>row.id===id)))[0];
+    if (taxError) { setError(taxError); return; }
     if (!payload.isActive && (!id || data.rows.find(row=>row.id===id)?.isActive) && !window.confirm(`Deactivate this ${kind}? Historical records and settlement remain available.`)) return;
     inFlight.current = true; setSaving(true); setError(''); setMessage('');
     try {
@@ -68,6 +71,8 @@ function DirectoryWorkspace({ businessId, kind }: { businessId: string; kind: Ki
   }
   const rows = data?.rows ?? [];
   const active = rows.filter(row => row.isActive).length;
+  const taxErrors = draft ? taxIdentifierErrors(draft, rows.find(row=>row.id===draft.id)) : {};
+  const allTaxErrors = draft ? taxIdentifierErrors(draft) : {};
   const query = search.trim().toLowerCase();
   const filtered = rows.filter(row => (status === 'all' || row.isActive === (status === 'active')) && [row.name,row.code,row.contactPerson,row.phone,row.email,row.ntn,row.strn,row.address].some(v => (v ?? '').toLowerCase().includes(query)));
   const size = 25, maxPage = Math.max(0,Math.ceil(filtered.length/size)-1), currentPage = Math.min(page,maxPage);
@@ -82,7 +87,8 @@ function DirectoryWorkspace({ businessId, kind }: { businessId: string; kind: Ki
       <div className="grid gap-3 sm:grid-cols-3">{([['Total',rows.length],['Active',active],['Inactive',rows.length-active]] as const).map(([label,count])=><Card key={label}><p className="text-sm text-slate-500">{label} {kind}s</p><p className="mt-2 text-2xl font-semibold tabular-nums">{count}</p></Card>)}</div>
       {draft&&<Card><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{draft.id?`${data.canManage?'Edit':'View'} ${kind}`:`New ${kind}`}</h2><button type="button" disabled={saving} className="text-sm text-slate-600" onClick={()=>setDraft(null)}>Close</button></div><form onSubmit={save} className="mt-4 space-y-4"><fieldset disabled={saving||!data.canManage} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {fields.map(([key,label,max])=><label key={key} className="block text-sm font-medium text-slate-700">{label}<Input className="mt-1" type={key==='email'?'email':'text'} required={key==='name'} maxLength={max} value={draft[key]??''} onChange={e=>change(key,e.target.value)} /></label>)}
-        <label className="block text-sm font-medium text-slate-700">Sales tax registration<Select className="mt-1" value={draft.isSalesTaxRegistered===null?'unknown':draft.isSalesTaxRegistered?'yes':'no'} onChange={e=>change('isSalesTaxRegistered',e.target.value==='unknown'?null:e.target.value==='yes')}><option value="unknown">Not specified</option><option value="yes">Registered</option><option value="no">Not registered</option></Select></label>
+        {(['ntn','strn'] as const).map(key=><label key={key} className="block text-sm font-medium text-slate-700">{key==='ntn'?'NTN / CNIC (optional)':'Federal STRN'}<Input className="mt-1" type="text" autoComplete="off" inputMode={key==='strn'?'numeric':'text'} aria-invalid={!!taxErrors[key]} value={draft[key]??''} onChange={e=>change(key,e.target.value||null)}/><span className="block text-xs text-slate-500">{key==='ntn'?'7-digit NTN or 13-digit CNIC; standard hyphens accepted.':'13 digits, no spaces or dashes.'}</span>{taxErrors[key]?<span role="alert" className="block text-xs text-red-700">{taxErrors[key]}</span>:allTaxErrors[key]?<span className="block text-xs text-amber-700">Existing identifier needs review. Unchanged value is preserved.</span>:null}</label>)}
+        <label className="block text-sm font-medium text-slate-700">Sales tax registration<Select className="mt-1" value={draft.isSalesTaxRegistered===null?'unknown':draft.isSalesTaxRegistered?'yes':'no'} onChange={e=>change('isSalesTaxRegistered',e.target.value==='unknown'?null:e.target.value==='yes')}><option value="unknown">Not specified</option><option value="yes">Registered</option><option value="no">Not registered</option></Select>{taxErrors.isSalesTaxRegistered?<span role="alert" className="block text-xs text-red-700">{taxErrors.isSalesTaxRegistered}</span>:allTaxErrors.isSalesTaxRegistered?<span className="block text-xs text-amber-700">Existing registration status needs review.</span>:null}</label>
         <label className="block text-sm font-medium text-slate-700">Payment terms (days)<Input className="mt-1" type="number" min="0" max="365" step="1" placeholder="0 = immediate" value={draft.paymentTermsDays??''} onChange={e=>change('paymentTermsDays',e.target.value===''?null:Number(e.target.value))}/></label>
         <label className="block text-sm font-medium text-slate-700">Preferred {kind==='customer'?'receivable':'payable'} account<Select className="mt-1" value={draft.defaultAccountId??''} onChange={e=>change('defaultAccountId',e.target.value||null)}><option value="">System default / not set</option>{draft.defaultAccountId&&!accountLabel(draft.defaultAccountId)&&<option value={draft.defaultAccountId}>Previous selection unavailable — select another</option>}{data.accounts.map(a=><option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</Select></label>
         <label className="block text-sm font-medium text-slate-700">Status<Select className="mt-1" value={draft.isActive?'active':'inactive'} onChange={e=>change('isActive',e.target.value==='active')}><option value="active">Active</option><option value="inactive">Inactive</option></Select></label>
