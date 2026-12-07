@@ -20,7 +20,7 @@ const firmGroups: Group[] = [
   { title: 'Workspace', items: [item('Firm dashboard', '/firm'), item('Add client company', '/onboarding')] },
   { title: 'Approvals', items: [item('AI approvals', '/approvals'), item('Report requests', '/report-requests')] },
   { title: 'Documents', items: [item('Missing documents', '/documents?missing=true&scope=firm'), item('Document vault', '/documents')] },
-  { title: 'Setup', items: [item('Account library', '/account-library'), item('Users & access', '/accountant')] },
+  { title: 'Setup', items: [item('Account library', '/account-library'), item('Cost centre library', '/cost-centre-library'), item('Users & access', '/accountant')] },
 ];
 const clientGroups: Group[] = [
   { title: 'Overview', items: [item('Client dashboard', '/dashboard')] },
@@ -32,7 +32,7 @@ const clientGroups: Group[] = [
   { title: 'Documents', items: [item('Document vault', '/documents'), item('Missing documents', '/documents?missing=true')] },
   { title: 'Setup', items: [item('Accounting periods', '/periods'), item('AI approvals', '/approvals'), item('Users & access', '/accountant')] },
 ];
-const firmRoutes = new Set(['/firm', '/onboarding', '/account-library']);
+const firmRoutes = new Set(['/firm', '/onboarding', '/account-library', '/cost-centre-library']);
 const WorkspaceContext = createContext<Workspace | null>(null);
 export function useWorkspace() {
   const value = useContext(WorkspaceContext);

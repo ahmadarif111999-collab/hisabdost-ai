@@ -1,3 +1,4 @@
+import { validateTemplateRows } from '../src/modules/businesses/cost-centre-templates.util';
 import { CostCentresService } from '../src/modules/businesses/cost-centres.service';
 import { FirmService } from '../src/modules/firm/firm.service';
 import { PartyMastersService } from '../src/modules/businesses/party-masters.service';
@@ -218,12 +219,18 @@ async function main() {
     await assert.rejects(onboarding.createClientBusiness(user.id, { ...onboardingDto, entityType: 'PVT_LTD', ntn: '1234512345671' }), /7-digit NTN/);
     await assert.rejects(onboarding.createClientBusiness(user.id, { ...onboardingDto, isSalesTaxRegistered: true }), /STRN is required/);
     assert.equal(await prisma.business.count({ where: { organizationId: onboardingOrg.id } }), 0);
-    const validTaxDto = { ...onboardingDto, ntn: '0012345', strn: '0000123456789', isSalesTaxRegistered: true };
+    const template=setupOpts.costCentreTemplates.find(t=>t.id==='manufacturing')!;
+    const centreSelection={templateId:template.id,revision:template.revision,codes:['CC-001-01']};
+    const validTaxDto = { ...onboardingDto, setup:{...onboardingDto.setup,costCentreSelection:centreSelection}, ntn: '0012345', strn: '0000123456789', isSalesTaxRegistered: true };
     const [created, replayed] = await Promise.all([onboarding.createClientBusiness(user.id, validTaxDto), onboarding.createClientBusiness(user.id, validTaxDto)]);
     assert.equal(created.ntn, '0012345');
     assert.equal(created.strn, '0000123456789');
     assert.equal(created.id, replayed.id);
     assert.equal(await prisma.business.count({ where: { organizationId: onboardingOrg.id } }), 1);
+    const initialCentres=await prisma.costCentre.findMany({where:{businessId:created.id}});
+    assert.equal(initialCentres.length,2);
+    assert.equal(initialCentres.find(c=>c.code==='CC-001-01')!.parentId,initialCentres.find(c=>c.code==='CC-001')!.id);
+
     assert.equal(created.fiscalYearStartMonth, 7);
     assert.deepEqual(created.dashboardPreferences, { version: 1, metrics: ['cashBank','profit'], accountCodes: ['1000','8878'] });
     assert(created.accounts.some(a => a.code === '1100'));
@@ -244,6 +251,8 @@ async function main() {
     await assert.rejects(onboarding.createClientBusiness(user.id, { ...onboardingDto, setup: { ...onboardingDto.setup, operationId: randomUUID(), openingBalances: [{ code: '1000', debit: 1, credit: 0 }] } }));
     await assert.rejects(onboarding.createClientBusiness(user.id, { ...onboardingDto, setup: { ...onboardingDto.setup, operationId: randomUUID(), dashboardAccountCodes: ['foreign-id'] } }));
     assert.equal(await prisma.business.count({ where: { organizationId: onboardingOrg.id } }), 1);
+    await assert.rejects(onboarding.createClientBusiness(user.id,{...onboardingDto,name:'Invalid template setup',setup:{...onboardingDto.setup,operationId:randomUUID(),costCentreSelection:{...centreSelection,codes:['NOT-A-CENTRE']}}}),/Unknown selected/);
+    assert.equal(await prisma.business.count({where:{organizationId:onboardingOrg.id}}),1);
     const skipped = await onboarding.createClientBusiness(user.id, { ...onboardingDto, name: 'No opening balances', setup: { ...onboardingDto.setup, operationId: randomUUID(), earliestFiscalYear: fiscalStart, openingBalances: [] } });
     assert.equal(await prisma.journalEntry.count({ where: { businessId: skipped.id } }), 0);
     assert.equal(await prisma.accountingPeriod.count({ where: { businessId: skipped.id } }), 1);
@@ -408,6 +417,33 @@ async function main() {
     assert.equal(await prisma.journalLine.count({where:{journalEntryId:tagged.entry.id,costCentreId:childCentre.id}}),1);
     assert.equal(await count(),ordinaryCount+1);
     assert.equal(await prisma.auditLog.count({where:{businessId:b.id,entityId:childCentre.id,action:{in:['COST_CENTRE_CREATED','COST_CENTRE_DEACTIVATED']}}}),2);
+    // 08 hotfix: firm-managed templates and locked, idempotent imports.
+    const templateService=new CostCentresService(prisma,approver);
+    const library=await templateService.library(user.id);
+    const manufacturing=library.templates.find(t=>t.id==='manufacturing')!;
+    const pick={templateId:manufacturing.id,revision:manufacturing.revision,codes:['CC-001-01']};
+    assert.equal((await centres.previewImport(user.id,b.id,pick)).plan.length,2);
+    await assert.rejects(centres.applyImport(staff.id,b.id,pick));
+    const imports=await Promise.all([centres.applyImport(user.id,b.id,pick),centres.applyImport(user.id,b.id,pick)]);
+    assert.equal(imports.reduce((sum,x)=>sum+x.created,0),1);
+    assert.equal(await prisma.costCentre.count({where:{businessId:b.id,code:'CC-001-01'}}),1);
+    assert.equal((await centres.applyImport(user.id,b.id,pick)).created,0);
+    const imported=await prisma.costCentre.findFirstOrThrow({where:{businessId:b.id,code:'CC-001-01'}});
+    assert.equal(imported.parentId,rootCentre.id);
+    assert.throws(()=>validateTemplateRows([{code:'A',name:'A',parentCode:'B'},{code:'B',name:'B',parentCode:'A'}]),/Circular/);
+    const beforeChange=await count();
+    const changed=await templateService.saveTemplate(user.id,manufacturing.id,{revision:manufacturing.revision,rows:manufacturing.rows.map(r=>r.code==='CC-001-01'?{...r,name:'People Operations'}:r)});
+    const edited=changed.templates.find(t=>t.id===manufacturing.id)!;
+    await assert.rejects(centres.applyImport(user.id,b.id,pick),/changed/);
+    const conflict={...pick,revision:edited.revision,codes:['CC-001-01','CC-005']};
+    assert((await centres.previewImport(user.id,b.id,conflict)).plan.some(r=>r.action==='conflict'));
+    await assert.rejects(centres.applyImport(user.id,b.id,conflict),/conflicts/);
+    assert.equal(await prisma.costCentre.count({where:{businessId:b.id,code:'CC-005'}}),0);
+    await assert.rejects(templateService.saveTemplate(user.id,manufacturing.id,{revision:manufacturing.revision,restore:true}),/changed/);
+    assert.equal((await prisma.costCentre.findUniqueOrThrow({where:{id:imported.id}})).name,imported.name);
+    assert.equal(await count(),beforeChange);
+    assert.equal((await onboarding.onboardingOptions(user.id)).costCentreTemplates.find(t=>t.id===manufacturing.id)!.revision,manufacturing.revision);
+    console.log('08 cost centre template import and firm isolation regression passed.');
     console.log('08 account hierarchy and cost centre regression passed.');
     console.log('07 party masters, permissions, duplicates and posting reuse regression passed.');
     console.log('06 dashboard configuration and client isolation regression passed.');

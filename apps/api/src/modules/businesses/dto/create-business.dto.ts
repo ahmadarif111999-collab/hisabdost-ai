@@ -14,7 +14,14 @@ export class OnboardingBalanceDto {
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1000000000000) credit!: number;
 }
 
+export class CostCentreSelectionDto {
+  @IsString() @MaxLength(40) templateId!: string;
+  @Matches(/^[a-f0-9]{64}$/) revision!: string;
+  @IsArray() @ArrayMaxSize(100) @IsString({each:true}) codes!: string[];
+}
+
 export class ClientSetupDto {
+  @IsOptional() @ValidateNested() @Type(() => CostCentreSelectionDto) costCentreSelection?: CostCentreSelectionDto;
   @Matches(/^[a-zA-Z0-9_-]{16,100}$/) operationId!: string;
   @IsInt() @Min(1) @Max(12) fiscalYearStartMonth!: number;
   @IsInt() @Min(1) @Max(31) fiscalYearStartDay!: number;

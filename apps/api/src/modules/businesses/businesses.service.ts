@@ -1,3 +1,4 @@
+import { importCentres, parseSelection, templatesFor } from './cost-centre-templates.util';
 import { cleanTaxIdentifier, taxIdentifierErrors } from '@pakbooks/shared/tax-identifiers.cjs';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AccountType, Prisma, PeriodStatus } from '@prisma/client';
@@ -198,7 +199,7 @@ export class BusinessesService {
   async onboardingOptions(userId: string) {
     const membership = await this.ensureFirmUser(userId);
     const actor = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
-    return { accounts: await this.onboardingAccounts(membership.organizationId), mandatoryCodes: this.onboardingCore, dashboardMetrics: this.onboardingMetrics, canAssignOwner: !!actor && canGrantClientAccess(actor.email) };
+    return { costCentreTemplates: await templatesFor(this.prisma, membership.organizationId), accounts: await this.onboardingAccounts(membership.organizationId), mandatoryCodes: this.onboardingCore, dashboardMetrics: this.onboardingMetrics, canAssignOwner: !!actor && canGrantClientAccess(actor.email) };
   }
 
   async createClientBusiness(userId: string, dto: CreateBusinessDto, clientOwnerEmail?: string) {
@@ -286,6 +287,7 @@ export class BusinessesService {
         ...(ownerId ? { members: { create: { userId: ownerId, role: 'CLIENT_OWNER', status: 'active' } } } : {}),
       }, include: { accounts: true, complianceEvents: true, organization: true } });
       if (setup) {
+        if (setup.costCentreSelection) await importCentres(tx, organization.id, business.id, userId, parseSelection(setup.costCentreSelection));
         const accountMap = new Map(business.accounts.map(a => [a.code, a.id]));
         for (let year = earliest; year <= current; year++) {
           const startDate = new Date(Date.UTC(year, month - 1, day));
