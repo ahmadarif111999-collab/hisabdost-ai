@@ -627,6 +627,68 @@ export class AccountingService {
     );
   }
 
+  async workspaceDashboard(userId: string, businessId: string) {
+    const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
+    const business = access.business;
+    // The period engine uses UTC accounting dates. Use the same calendar convention,
+    // but do not create, close or repair periods as a side effect of viewing a dashboard.
+    const today = new Date();
+    const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1));
+    const fiscalStart = (year: number) => {
+      const month = business.fiscalYearStartMonth || 7;
+      const day = Math.min(business.fiscalYearStartDay || 1, new Date(Date.UTC(year, month, 0)).getUTCDate());
+      return new Date(Date.UTC(year, month - 1, day));
+    };
+    let start = fiscalStart(today.getUTCFullYear());
+    if (today < start) start = fiscalStart(today.getUTCFullYear() - 1);
+    const activeMetrics = ['sales','purchases','expenses','profit','cashBank','receivables','payables','missingDocuments','approvals','reportRequests'];
+    const codes = new Set(business.accounts.map(a => a.code));
+    const saved = business.dashboardPreferences as { version?: number; metrics?: unknown; accountCodes?: unknown } | null;
+    const preferences = {
+      version: 1,
+      metrics: saved?.version === 1 && Array.isArray(saved.metrics) ? [...new Set(saved.metrics.filter((m): m is string => typeof m === 'string' && activeMetrics.includes(m)))] : activeMetrics,
+      accountCodes: saved?.version === 1 && Array.isArray(saved.accountCodes) ? [...new Set(saved.accountCodes.filter((c): c is string => typeof c === 'string' && codes.has(c)))] : ['1000','1010','1100','2000'].filter(c => codes.has(c)),
+    };
+    const [balances, performance, purchases, missingDocs, periods, pendingInvoices, pendingAiActions, pendingReportRequests] = await Promise.all([
+      this.prisma.journalLine.groupBy({ by: ['accountId'], where: { account: { businessId, isActive: true }, journalEntry: { ...balanceJournalFilter, businessId, entryDate: { lt: end } } }, _sum: { debit: true, credit: true } }),
+      this.prisma.journalLine.findMany({ where: { account: { businessId, type: { in: ['INCOME','EXPENSE'] } }, journalEntry: { ...balanceJournalFilter, businessId, sourceType: { not: 'year_end_close' }, entryDate: { gte: start, lt: end } } }, select: { debit: true, credit: true, account: { select: { type: true } }, journalEntry: { select: { entryDate: true } } } }),
+      this.prisma.expense.aggregate({ where: { businessId, kind: 'purchase', status: 'posted', expenseDate: { gte: start, lt: end } }, _sum: { amount: true } }),
+      this.prisma.expense.count({ where: { businessId, documentId: null } }),
+      this.prisma.accountingPeriod.findMany({ where: { businessId, startDate: { lt: end }, endDate: { gte: start } }, orderBy: { startDate: 'asc' }, select: { startDate: true, endDate: true } }),
+      this.prisma.invoice.count({ where: { businessId, status: { in: ['DRAFT','SENT','OVERDUE'] } } }),
+      this.prisma.aiActionQueue.count({ where: { businessId, status: 'pending' } }),
+      // Same visibility restriction as ReportApprovalService.listRequests.
+      this.prisma.reportExportRequest.count({ where: { businessId, status: 'pending', ...(access.firmMembership ? {} : { requestedById: userId }) } }),
+    ]);
+    const totals = new Map(balances.map(row => [row.accountId, row._sum]));
+    const accounts = business.accounts.map(a => {
+      const sum = totals.get(a.id);
+      return { id: a.id, code: a.code, name: a.name, type: a.type, balance: this.naturalBalance(a.type, Number(sum?.debit ?? 0), Number(sum?.credit ?? 0)) };
+    });
+    const balance = (code: string) => accounts.find(a => a.code === code)?.balance ?? 0;
+    const series: Array<{ month: string; income: number; expenses: number; profit: number }> = [];
+    for (let month = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1)); month < end; month = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1))) {
+      series.push({ month: month.toISOString().slice(0, 7), income: 0, expenses: 0, profit: 0 });
+    }
+    const buckets = new Map(series.map(row => [row.month, row]));
+    for (const row of performance) {
+      const bucket = buckets.get(row.journalEntry.entryDate.toISOString().slice(0, 7));
+      if (!bucket) continue;
+      if (row.account.type === 'INCOME') bucket.income += Number(row.credit) - Number(row.debit);
+      else bucket.expenses += Number(row.debit) - Number(row.credit);
+    }
+    for (const row of series) row.profit = row.income - row.expenses;
+    const income = series.reduce((sum, row) => sum + row.income, 0);
+    const expenses = series.reduce((sum, row) => sum + row.expenses, 0);
+    const overlap = periods.some((p, i) => periods.slice(0, i).some(previous => previous.endDate >= p.startDate));
+    return {
+      businessId, companyName: business.name, currency: business.baseCurrency, canCustomize: Boolean(access.firmMembership), preferences, accounts, series,
+      workflow: { invoices: pendingInvoices, approvals: pendingAiActions, reportRequests: pendingReportRequests },
+      period: { from: start.toISOString().slice(0, 10), to: new Date(end.getTime() - 1).toISOString().slice(0, 10), calendarWarning: overlap },
+      metrics: { sales: income, purchases: Number(purchases._sum.amount ?? 0), expenses, profit: income - expenses, cashBank: balance('1000') + balance('1010') + balance('1020'), receivables: balance('1100'), payables: balance('2000'), missingDocuments: missingDocs },
+    };
+  }
+
   async dashboard(userId: string, businessId: string) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 

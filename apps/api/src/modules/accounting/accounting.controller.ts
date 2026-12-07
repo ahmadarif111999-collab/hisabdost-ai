@@ -201,6 +201,11 @@ export class AccountingController {
     );
   }
 
+  @Get('workspace-dashboard')
+  workspaceDashboard(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string) {
+    return this.accounting.workspaceDashboard(user.sub, businessId);
+  }
+
   @Get('dashboard')
   dashboard(
     @CurrentUser()

@@ -42,18 +42,13 @@ type Dashboard = {
   pendingAccountHeadRequests?: number;
   pendingReportRequests?: number;
   missingDocuments: number;
+  clientPendingInvoices: number;
 };
-
-type InvoiceSummary = {
-  status?: string;
-};
-
-const pendingInvoiceStatuses = new Set(['DRAFT', 'SENT', 'OVERDUE']);
 
 export default function FirmPage() {
   const router = useRouter();
   const [data, setData] = useState<Dashboard | null>(null);
-  const [pendingInvoices, setPendingInvoices] = useState(0);
+  const [clientSearch, setClientSearch] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -61,32 +56,12 @@ export default function FirmPage() {
   const [invitingMember, setInvitingMember] = useState(false);
   const [archivingClientId, setArchivingClientId] = useState<string | null>(null);
 
-  async function countPendingInvoices(clients: Client[]) {
-    const results = await Promise.allSettled(
-      clients.map((client) => api<InvoiceSummary[]>(`/invoices/businesses/${client.id}`)),
-    );
-
-    return results.reduce((total, result) => {
-      if (result.status !== 'fulfilled') {
-        return total;
-      }
-
-      return (
-        total +
-        result.value.filter((invoice) =>
-          pendingInvoiceStatuses.has(String(invoice.status || '').toUpperCase()),
-        ).length
-      );
-    }, 0);
-  }
-
   async function load() {
     setError('');
 
     try {
       const dashboard = await api<Dashboard>('/firm/dashboard');
       setData(dashboard);
-      setPendingInvoices(await countPendingInvoices(dashboard.clients));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load firm dashboard');
     } finally {
@@ -185,11 +160,12 @@ export default function FirmPage() {
   const clientLimitReached = data
     ? data.clientSlotsUsed >= data.clientSlotLimit
     : false;
+  const visibleClients = (data?.clients || []).filter(client => `${client.name} ${client.city || ''} ${client.businessType || ''}`.toLowerCase().includes(clientSearch.trim().toLowerCase()));
 
   return (
     <AppShell>
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-        <div className="flex flex-col justify-between gap-4 rounded-3xl bg-slate-950 p-6 text-white shadow-sm md:flex-row md:items-center">
+        <div className="flex flex-col justify-between gap-4 rounded-xl bg-slate-900 p-6 text-white shadow-sm md:flex-row md:items-center">
           <div>
             <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
               Firm command center
@@ -230,11 +206,13 @@ export default function FirmPage() {
                 label="Client slots"
                 value={`${data.clientSlotsUsed}/${data.clientSlotLimit}`}
                 detail="Active client companies"
+                href="#active-clients"
               />
               <Metric
                 label="Firm users"
                 value={`${data.members.length}/${data.firm.firmUserLimit}`}
                 detail="Partners connected"
+                href="#firm-users"
               />
               <Metric
                 label="AI approvals"
@@ -249,10 +227,9 @@ export default function FirmPage() {
                 href="/documents?missing=true&scope=firm"
               />
               <Metric
-                label="Pending invoices"
-                value={String(pendingInvoices)}
-                detail="Draft, sent, or overdue"
-                href="/invoices?status=pending&scope=firm"
+                label="Client-issued invoices"
+                value={data.clientPendingInvoices == null ? 'Unavailable' : String(data.clientPendingInvoices)}
+                detail="Draft, sent or overdue; not firm fees"
               />
               <Metric
                 label="Report requests"
@@ -262,13 +239,16 @@ export default function FirmPage() {
               />
             </div>
 
-            <div className="grid gap-6">
+            <Card className="border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Firm billing</p><h2 className="mt-1 text-lg font-semibold">Professional fee receivables</h2><p className="text-sm text-slate-500">Independent billing is scheduled for Implementation 13. Client sales invoices are not amounts due to the firm.</p></div><span className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-600">Not configured</span></div>
+            </Card>
+            <div id="active-clients" className="grid scroll-mt-36 gap-6">
               <Card>
                 <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
                   <div>
                     <h2 className="text-xl font-bold text-slate-900">Client companies</h2>
                     <p className="text-sm text-slate-500">
-                      Add real beta clients here. Each client keeps separate books.
+                      Manage active companies and open their independent accounting workspaces.
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -277,7 +257,8 @@ export default function FirmPage() {
                   </div>
                 </div>
 
-                <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><Input placeholder="Search company, city or industry" aria-label="Search active clients" value={clientSearch} onChange={e=>setClientSearch(e.target.value)} /><span className="text-sm text-slate-500">{visibleClients.length} of {data.clients.length} companies</span></div>
+                <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
                   <table className="w-full text-left text-sm">
                     <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                       <tr>
@@ -288,7 +269,7 @@ export default function FirmPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {data.clients.map((client) => (
+                      {visibleClients.map((client) => (
                         <tr key={client.id} className="bg-white">
                           <td className="px-4 py-3">
                             <p className="font-semibold text-slate-900">{client.name}</p>
@@ -328,13 +309,13 @@ export default function FirmPage() {
                         </tr>
                       ))}
 
-                      {!data.clients.length && (
+                      {!visibleClients.length && (
                         <tr>
                           <td
                             colSpan={4}
                             className="px-4 py-8 text-center text-sm text-slate-500"
                           >
-                            No clients yet. Use Add Client to configure a new company.
+                            {data.clients.length ? 'No matching companies.' : 'No clients yet. Use Add Client to configure a new company.'}
                           </td>
                         </tr>
                       )}
@@ -346,7 +327,7 @@ export default function FirmPage() {
 
             </div>
 
-            <Card>
+            <div id="firm-users" className="scroll-mt-36"><Card>
               <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
                 <div>
                   <h2 className="text-xl font-bold text-slate-900">Firm users</h2>
@@ -385,7 +366,7 @@ export default function FirmPage() {
                   </div>
                 ))}
               </div>
-            </Card>
+            </Card></div>
 
             <div className="flex justify-end">
               <Link

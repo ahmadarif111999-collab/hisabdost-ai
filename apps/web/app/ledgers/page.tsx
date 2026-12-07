@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { AppShell } from '@/components/AppShell';
+import { useEffect, useRef, useState } from 'react';
+import { AppShell, useWorkspace } from '@/components/AppShell';
 import { ClientRequired } from '@/components/ClientRequired';
 import { Card, Input } from '@/components/Card';
 import { AccountSelector } from '@/components/AccountSelector';
@@ -55,9 +55,17 @@ function formatDate(value: string) {
 }
 
 export default function LedgersPage() {
+  const { businessId } = useWorkspace();
+  return <LedgerWorkspace key={businessId} />;
+}
+
+function LedgerWorkspace() {
+  const { businessId: selectedBusiness } = useWorkspace();
+  const accountVersion = useRef(0);
+  const ledgerVersion = useRef(0);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountId, setAccountId] = useState('');
-  const [from, setFrom] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
+  const [from, setFrom] = useState(() => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString().slice(0, 10));
   const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [ledger, setLedger] = useState<LedgerResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -67,55 +75,69 @@ export default function LedgersPage() {
   async function loadAccounts() {
     const businessId = getBusinessId();
 
-    if (!businessId) return;
-
+    if (!businessId || businessId !== selectedBusiness) return;
+    const version = ++accountVersion.current;
+    ledgerVersion.current++;
+    const current = () => version === accountVersion.current && getBusinessId() === businessId;
+    setAccounts([]); setAccountId(''); setLedger(null); setLoadingLedger(false);
     setLoading(true);
     setError('');
 
     try {
       const data = await api<Account[]>(`/accounting/businesses/${businessId}/accounts`);
+      if (!current()) return;
       setAccounts(data);
-
-      if (data.length && !accountId) {
-        setAccountId(data[0].id);
-        await loadLedger(data[0].id);
-      }
+      const query = new URLSearchParams(window.location.search);
+      const requested = query.get('account');
+      const requestedAccount = data.find(a => a.id === requested);
+      const first = requestedAccount || data[0];
+      // Only accept dashboard deep-link dates for a valid account belonging to this company.
+      const validDate = (v: string | null) => v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : null;
+      const linkFrom = requestedAccount ? validDate(query.get('from')) : null;
+      const linkTo = requestedAccount ? validDate(query.get('to')) : null;
+      const initialFrom = linkFrom || from, initialTo = linkTo || to;
+      setFrom(initialFrom); setTo(initialTo);
+      if (first) { setAccountId(first.id); await loadLedger(first.id, initialFrom, initialTo); }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load accounts');
+      if (current()) setError(err instanceof Error ? err.message : 'Could not load accounts');
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }
 
-  async function loadLedger(nextAccountId = accountId) {
+  async function loadLedger(nextAccountId = accountId, dateFrom = from, dateTo = to) {
     const businessId = getBusinessId();
 
-    if (!businessId || !nextAccountId) return;
-
+    if (!businessId || businessId !== selectedBusiness || !nextAccountId) return;
+    const version = ++ledgerVersion.current;
+    const current = () => version === ledgerVersion.current && getBusinessId() === businessId;
+    setLedger(null);
     setLoadingLedger(true);
     setError('');
 
     try {
       const params = new URLSearchParams();
 
-      if (from) params.set('from', from);
-      if (to) params.set('to', to);
+      if (dateFrom) params.set('from', dateFrom);
+      if (dateTo) params.set('to', dateTo);
 
       const data = await api<LedgerResponse>(
         `/accounting/businesses/${businessId}/views/ledger/${nextAccountId}?${params.toString()}`,
       );
 
-      setLedger(data);
+      if (current()) setLedger(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load ledger');
+      if (current()) setError(err instanceof Error ? err.message : 'Could not load ledger');
     } finally {
-      setLoadingLedger(false);
+      if (current()) setLoadingLedger(false);
     }
   }
 
   useEffect(() => {
-    loadAccounts();
-  }, []);
+    setAccounts([]); setAccountId(''); setLedger(null); setLoadingLedger(false);
+    if (selectedBusiness) void loadAccounts(); else setLoading(false);
+    return () => { accountVersion.current++; ledgerVersion.current++; };
+  }, [selectedBusiness]);
 
   function onAccountChange(value: string) {
     setAccountId(value);
