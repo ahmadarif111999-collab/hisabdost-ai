@@ -1,3 +1,4 @@
+import { findOrCreatePostingParty } from '../../common/party-master.util';
 import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Account, AccountType, Prisma } from '@prisma/client';
@@ -134,7 +135,7 @@ export class AccountingService {
         }
 
         const customer = dto.customerName
-          ? await this.findOrCreateCustomer(businessId, dto.customerName, tx)
+          ? await findOrCreatePostingParty(tx, businessId, userId, 'customer', dto.customerName)
           : null;
 
         const entry = await tx.journalEntry.create({
@@ -208,7 +209,7 @@ export class AccountingService {
           throw new BadRequestException('Purchase account must be expense or asset');
         }
 
-        const vendor = dto.vendorName ? await this.findOrCreateVendor(businessId, dto.vendorName, tx) : null;
+        const vendor = dto.vendorName ? await findOrCreatePostingParty(tx, businessId, userId, 'vendor', dto.vendorName) : null;
 
         if (dto.documentId) {
           const documents = await tx.$queryRaw<Array<{ linkedEntityId: string | null }>>`
@@ -314,7 +315,7 @@ export class AccountingService {
           throw new BadRequestException('Expense account must be an expense account');
         }
 
-        const vendor = dto.vendorName ? await this.findOrCreateVendor(businessId, dto.vendorName, tx) : null;
+        const vendor = dto.vendorName ? await findOrCreatePostingParty(tx, businessId, userId, 'vendor', dto.vendorName) : null;
 
         if (dto.documentId) {
           const documents = await tx.$queryRaw<Array<{ linkedEntityId: string | null }>>`
@@ -416,7 +417,7 @@ export class AccountingService {
         const customer = dto.partyId
           ? null
           : dto.partyName
-            ? await this.findOrCreateCustomer(businessId, dto.partyName, tx)
+            ? await findOrCreatePostingParty(tx, businessId, userId, 'customer', dto.partyName, true)
             : null;
 
         const payment = await tx.payment.create({
@@ -505,7 +506,7 @@ export class AccountingService {
         const vendor = dto.partyId
           ? null
           : dto.partyName
-            ? await this.findOrCreateVendor(businessId, dto.partyName, tx)
+            ? await findOrCreatePostingParty(tx, businessId, userId, 'vendor', dto.partyName, true)
             : null;
 
         const payment = await tx.payment.create({
@@ -1571,52 +1572,6 @@ export class AccountingService {
     });
 
     return match || accounts['5600'] || accounts['6999'];
-  }
-
-  private async findOrCreateCustomer(businessId: string, name: string, tx: Prisma.TransactionClient = this.prisma) {
-    const existing = await tx.customer.findFirst({
-      where: {
-        businessId,
-        name: {
-          equals: name,
-          mode: 'insensitive',
-        },
-      },
-    });
-
-    if (existing) {
-      return existing;
-    }
-
-    return tx.customer.create({
-      data: {
-        businessId,
-        name,
-      },
-    });
-  }
-
-  private async findOrCreateVendor(businessId: string, name: string, tx: Prisma.TransactionClient = this.prisma) {
-    const existing = await tx.vendor.findFirst({
-      where: {
-        businessId,
-        name: {
-          equals: name,
-          mode: 'insensitive',
-        },
-      },
-    });
-
-    if (existing) {
-      return existing;
-    }
-
-    return tx.vendor.create({
-      data: {
-        businessId,
-        name,
-      },
-    });
   }
 
   private async findSimilarAccount(businessId: string, name: string) {

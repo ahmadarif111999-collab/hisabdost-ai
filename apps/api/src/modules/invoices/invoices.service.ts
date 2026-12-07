@@ -1,3 +1,4 @@
+import { findOrCreatePostingParty } from '../../common/party-master.util';
 import {
   BadRequestException,
   Injectable,
@@ -119,7 +120,7 @@ export class InvoicesService {
         if (!ar || !sales || !ar.isActive || !sales.isActive || ar.type !== 'ASSET' || sales.type !== 'INCOME') {
           throw new BadRequestException('Required active receivable and sales accounts are missing or invalid');
         }
-        const customer = dto.customerName ? await this.findOrCreateCustomer(businessId, dto.customerName, tx) : null;
+        const customer = dto.customerName ? await findOrCreatePostingParty(tx, businessId, userId, 'customer', dto.customerName) : null;
         const invoiceNumber = await this.references.nextReferenceNo(businessId, 'invoice', invoiceDate, tx);
         const invoice = await tx.invoice.create({
           data: {
@@ -153,40 +154,4 @@ export class InvoicesService {
     );
   }
 
-  private async findOrCreateCustomer(
-    businessId: string,
-    name: string,
-    tx: Prisma.TransactionClient = this.prisma,
-  ) {
-    const cleanName =
-      name.trim();
-
-    if (!cleanName) {
-      throw new BadRequestException(
-        'Customer name cannot be empty',
-      );
-    }
-
-    const existing =
-      await tx.customer.findFirst({
-        where: {
-          businessId,
-          name: {
-            equals: cleanName,
-            mode: 'insensitive',
-          },
-        },
-      });
-
-    if (existing) {
-      return existing;
-    }
-
-    return tx.customer.create({
-      data: {
-        businessId,
-        name: cleanName,
-      },
-    });
-  }
 }

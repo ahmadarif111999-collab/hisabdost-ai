@@ -212,6 +212,8 @@ model Account {
   children        Account[]        @relation("AccountParent")
   journalLines    JournalLine[]
   openingBalances OpeningBalance[]
+  customerDefaults Customer[] @relation("CustomerDefaultAccount")
+  vendorDefaults Vendor[] @relation("VendorDefaultAccount")
 
   @@unique([businessId, code])
 }
@@ -225,6 +227,14 @@ model Customer {
   ntn            String?
   strn           String?
   address        String?
+  code           String?
+  contactPerson  String?
+  isSalesTaxRegistered Boolean?
+  paymentTermsDays Int?
+  defaultAccountId String?
+  isActive       Boolean @default(true)
+  updatedAt      DateTime @default(now()) @updatedAt
+  defaultAccount Account? @relation("CustomerDefaultAccount", fields: [defaultAccountId], references: [id], onDelete: SetNull)
   openingBalance Decimal   @default(0)
   createdAt      DateTime  @default(now())
   business       Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
@@ -240,6 +250,14 @@ model Vendor {
   ntn            String?
   strn           String?
   address        String?
+  code           String?
+  contactPerson  String?
+  isSalesTaxRegistered Boolean?
+  paymentTermsDays Int?
+  defaultAccountId String?
+  isActive       Boolean @default(true)
+  updatedAt      DateTime @default(now()) @updatedAt
+  defaultAccount Account? @relation("VendorDefaultAccount", fields: [defaultAccountId], references: [id], onDelete: SetNull)
   openingBalance Decimal   @default(0)
   createdAt      DateTime  @default(now())
   business       Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
