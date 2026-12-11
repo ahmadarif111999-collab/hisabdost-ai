@@ -513,6 +513,10 @@ export class PeriodsService {
       if (fresh.startDate.getTime() !== period.startDate.getTime() || ![PeriodStatus.OPEN, PeriodStatus.REOPENED].some(status => status === fresh.status)) {
         throw new BadRequestException('Period changed. Reload before saving opening balances.');
       }
+      // Party opening breakdowns are tied to the existing journal lines. Do not
+      // replace those lines while a party assignment or settlement exists.
+      const openingAssignments = await tx.partyOpeningSplit.count({ where: { businessId, line: { journalEntry: { businessId, sourceType: 'opening_balance', sourceId } } } });
+      if (openingAssignments) throw new BadRequestException('This opening journal has party opening assignments. Review and remove unused assignments before changing the opening journal. Settlement history is protected.');
       const beforeBalances = await tx.openingBalance.findMany({
         where: { businessId, accountingPeriodId: period.id },
       });

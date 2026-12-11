@@ -1,3 +1,4 @@
+import { verifyPartySubledgers } from './phase2-party-subledgers';
 import { validateTemplateRows } from '../src/modules/businesses/cost-centre-templates.util';
 import { CostCentresService } from '../src/modules/businesses/cost-centres.service';
 import { FirmService } from '../src/modules/firm/firm.service';
@@ -450,6 +451,7 @@ async function main() {
     console.log('05B client onboarding regression passed.');
     console.log('Carry-forward reporting regression passed.');
     console.log('Phase II fiscal period correction tests passed on isolated CI PostgreSQL.');
+    await verifyPartySubledgers(prisma);
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }
 }

@@ -1,3 +1,5 @@
+import { PartySubledgersController } from './party-subledgers.controller';
+import { PartySubledgersService } from './party-subledgers.service';
 import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module';
@@ -43,6 +45,7 @@ import { ReportApprovalService } from './report-approval.service';
 
   controllers: [
     AccountingController,
+    PartySubledgersController,
     AccountingViewsController,
     AccountingReportingController,
     FinancialStatementsController,
@@ -51,6 +54,7 @@ import { ReportApprovalService } from './report-approval.service';
 
   providers: [
     AccountingService,
+    PartySubledgersService,
     AccountingViewsService,
     AccountingReportingService,
     FinancialStatementsService,

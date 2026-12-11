@@ -182,6 +182,8 @@ model Business {
   referenceSequences   BusinessReferenceSequence[]
   readableReferences   BusinessReference[]
   postingOperations    PostingOperation[]
+  partyOpeningSplits   PartyOpeningSplit[]
+  partySettlements     PartySettlement[]
 }
 
 model BusinessMember {
@@ -371,7 +373,12 @@ model JournalLine {
   journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
   account        Account      @relation(fields: [accountId], references: [id])
 
+  partyOpeningSplits PartyOpeningSplit[]
+  partyOpenSettlements PartySettlement[] @relation("PartyOpenLine")
+  partyCreditSettlements PartySettlement[] @relation("PartyCreditLine")
+
   @@index([costCentreId])
+  @@index([accountId, journalEntryId])
 }
 
 model CostCentre {
@@ -720,4 +727,43 @@ model CostCentreTemplateConfig {
   updatedAt DateTime @updatedAt
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   @@id([organizationId, templateId])
+}
+
+// Subledger metadata only; never a second financial posting.
+model PartyOpeningSplit {
+  id String @id @default(cuid())
+  businessId String
+  partyKind String
+  partyId String
+  lineId String
+  amount Decimal
+  dueDate DateTime?
+  createdById String
+  createdAt DateTime @default(now())
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  line JournalLine @relation(fields: [lineId], references: [id], onDelete: Restrict)
+  @@unique([businessId, partyKind, partyId, lineId])
+  @@index([lineId])
+}
+
+model PartySettlement {
+  id String @id @default(cuid())
+  businessId String
+  partyKind String
+  partyId String
+  openLineId String
+  creditLineId String
+  amount Decimal
+  effectiveDate DateTime
+  reversedDate DateTime?
+  reversalReason String?
+  createdById String
+  reversedById String?
+  createdAt DateTime @default(now())
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  openLine JournalLine @relation("PartyOpenLine", fields: [openLineId], references: [id], onDelete: Restrict)
+  creditLine JournalLine @relation("PartyCreditLine", fields: [creditLineId], references: [id], onDelete: Restrict)
+  @@index([businessId, partyKind, partyId, effectiveDate])
+  @@index([openLineId])
+  @@index([creditLineId])
 }
