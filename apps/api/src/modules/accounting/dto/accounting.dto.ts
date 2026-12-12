@@ -158,6 +158,14 @@ export class CreateAccountDto {
 
 export class JournalLineDto {
   @IsOptional()
+  @IsIn(['customer', 'vendor'])
+  partyType?: 'customer' | 'vendor';
+
+  @IsOptional()
+  @IsString()
+  partyId?: string;
+
+  @IsOptional()
   @IsString()
   costCentreId?: string;
 

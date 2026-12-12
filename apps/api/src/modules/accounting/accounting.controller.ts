@@ -183,6 +183,11 @@ export class AccountingController {
     );
   }
 
+  @Get('journal-options')
+  journalOptions(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string) {
+    return this.accounting.journalOptions(user.sub, businessId);
+  }
+
   @Post('journals')
   createJournalEntry(
     @CurrentUser()

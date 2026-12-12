@@ -304,6 +304,15 @@ export class AccountingViewsService {
         ) as string[],
       );
 
+    // Resolve only company-owned party IDs, including inactive historical records.
+    const customerIds = entry.lines.filter(l=>l.partyType==='customer'&&l.partyId).map(l=>l.partyId!);
+    const vendorIds = entry.lines.filter(l=>l.partyType==='vendor'&&l.partyId).map(l=>l.partyId!);
+    const [customers,vendors] = await Promise.all([
+      this.prisma.customer.findMany({where:{businessId,id:{in:customerIds}},select:{id:true,name:true,code:true}}),
+      this.prisma.vendor.findMany({where:{businessId,id:{in:vendorIds}},select:{id:true,name:true,code:true}}),
+    ]);
+    const parties = new Map([...customers.map(p=>({key:`customer:${p.id}`, ...p})),...vendors.map(p=>({key:`vendor:${p.id}`, ...p}))].map(p=>[p.key,p]));
+
     const debitTotal =
       entry.lines.reduce(
         (sum, line) =>
@@ -397,6 +406,8 @@ export class AccountingViewsService {
               ),
             partyType:
               line.partyType,
+            partyName: parties.get(`${line.partyType}:${line.partyId}`)?.name ?? null,
+            partyCode: parties.get(`${line.partyType}:${line.partyId}`)?.code ?? null,
           }),
         ),
     };

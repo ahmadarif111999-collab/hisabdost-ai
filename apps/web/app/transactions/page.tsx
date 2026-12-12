@@ -475,7 +475,7 @@ export default function TransactionsPage() {
             </p>
 
             <h1 className="mt-1 text-3xl font-bold">
-              Transactions
+              Transaction centre
             </h1>
 
             <p className="mt-1 text-slate-600">
@@ -486,6 +486,21 @@ export default function TransactionsPage() {
               references.
             </p>
           </div>
+
+          <Card>
+            <h2 className="text-lg font-semibold text-slate-900">Create accounting transactions</h2>
+            <p className="mt-1 text-sm text-slate-600">Use a journal voucher for direct double-entry accounting, or continue with the existing guided transaction forms below.</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                ['/journal-voucher','JV','New journal voucher','Multiple debit and credit lines, parties and cost centres'],
+                ['/journals','JE','Journal register','Review posted journals and permanent references'],
+                ['/cash-bank','CB','Cash & bank','Review receipts and payments'],
+                ['/invoices','SI','Sales invoices','Open the invoice register'],
+                ['/purchases','PI','Purchases','Open the purchase register'],
+                ['/expenses','EX','Expenses','Open the expense register'],
+              ].map(([href,code,title,detail])=><Link key={href} href={href} className="flex gap-3 rounded-md border border-slate-200 p-3 hover:border-emerald-600 hover:bg-emerald-50"><span className="grid h-10 w-10 shrink-0 place-items-center rounded bg-emerald-50 text-xs font-bold text-emerald-800">{code}</span><span><span className="block font-semibold text-slate-900">{title}</span><span className="block text-xs text-slate-600">{detail}</span></span></Link>)}
+            </div>
+          </Card>
 
           {error && (
             <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
