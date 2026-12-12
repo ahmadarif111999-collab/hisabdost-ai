@@ -1,3 +1,4 @@
+import { PartySubledgersService, pakistanToday } from '../src/modules/accounting/party-subledgers.service';
 import { verifyPartySubledgers } from './phase2-party-subledgers';
 import { validateTemplateRows } from '../src/modules/businesses/cost-centre-templates.util';
 import { CostCentresService } from '../src/modules/businesses/cost-centres.service';
@@ -34,6 +35,9 @@ async function main() {
     const businesses = { getAccessibleBusiness: async (_user: string, businessId: string) => {
       assert.equal(businessId, b.id);
       return b;
+    }, getUserAccessForBusiness: async (_user: string, businessId: string) => {
+      assert.equal(businessId,b.id);
+      return {business:b,firmMembership:{role:'FIRM_ACCOUNTANT'},clientMembership:null};
     } } as unknown as BusinessesService;
     const periods = { ensurePostingAllowed: async () => period } as unknown as PeriodsService;
     const refs = new ReferenceNumbersService(prisma);
@@ -452,6 +456,47 @@ async function main() {
     console.log('Carry-forward reporting regression passed.');
     console.log('Phase II fiscal period correction tests passed on isolated CI PostgreSQL.');
     await verifyPartySubledgers(prisma);
+    // 10: actual manual vouchers share the posting engine and write validated party IDs.
+    const voucherBusiness = await prisma.business.create({data:{name:'Voucher CI',organizationId:org.id}});
+    const voucherPeriod = await prisma.accountingPeriod.create({data:{businessId:voucherBusiness.id,label:'Voucher test',startDate:new Date(now.getTime()-86400000),endDate:new Date(now.getTime()+86400000)}});
+    const voucherCash = await account('1000','Voucher cash','ASSET',voucherBusiness.id);
+    const voucherAr = await account('1100','Voucher receivables','ASSET',voucherBusiness.id);
+    const voucherAp = await account('2000','Voucher payables','LIABILITY',voucherBusiness.id);
+    const voucherSales = await account('4000','Voucher sales','INCOME',voucherBusiness.id);
+    const voucherCustomer = await prisma.customer.create({data:{businessId:voucherBusiness.id,name:'Voucher customer'}});
+    const voucherVendor = await prisma.vendor.create({data:{businessId:voucherBusiness.id,name:'Voucher vendor'}});
+    const voucherCentre = await prisma.costCentre.create({data:{businessId:voucherBusiness.id,code:'V-01',name:'Voucher centre'}});
+    const voucherAccess = {getUserAccessForBusiness:async (id:string,company:string)=>{assert.equal(company,voucherBusiness.id);return {business:voucherBusiness,firmMembership:id===user.id?{role:'FIRM_ACCOUNTANT'}:null,clientMembership:id===user.id?null:{role:'CLIENT_STAFF'}};}} as unknown as BusinessesService;
+    const voucherAccounting = new AccountingService(prisma,voucherAccess,{ensurePostingAllowed:async()=>voucherPeriod} as unknown as PeriodsService,refs);
+    const voucherDto = {narration:'Party voucher',operationId:randomUUID(),lines:[{accountId:voucherAr.id,debit:125,credit:0,partyType:'customer' as const,partyId:voucherCustomer.id,costCentreId:voucherCentre.id},{accountId:voucherSales.id,debit:0,credit:100},{accountId:voucherAp.id,debit:0,credit:25,partyType:'vendor' as const,partyId:voucherVendor.id}]};
+    const voucherOptions=await voucherAccounting.journalOptions(user.id,voucherBusiness.id);
+    assert(voucherOptions.canPost && voucherOptions.accounts.some(a=>a.id===voucherAr.id&&a.partyKind==='customer'));
+    assert(!voucherOptions.customers.some(p=>p.id===foreignCustomer.id));
+    const voucherResults=await Promise.all([voucherAccounting.createJournalEntry(user.id,voucherBusiness.id,voucherDto),voucherAccounting.createJournalEntry(user.id,voucherBusiness.id,voucherDto)]);
+    assert.equal(voucherResults[0].entry.id,voucherResults[1].entry.id);
+    assert.match(voucherResults[0].entry.entryNo,/^JE-/);
+    const voucherLines=await prisma.journalLine.findMany({where:{journalEntryId:voucherResults[0].entry.id}});
+    assert(voucherLines.some(l=>l.partyId===voucherCustomer.id&&l.costCentreId===voucherCentre.id&&l.debit.eq(125)));
+    assert(voucherLines.some(l=>l.partyId===voucherVendor.id&&l.credit.eq(25)));
+    const voucherSubledger=new PartySubledgersService(prisma,voucherAccess);
+    const voucherCustomerReport=await voucherSubledger.read(user.id,voucherBusiness.id,'customer',voucherCustomer.id,pakistanToday());
+    const voucherVendorReport=await voucherSubledger.read(user.id,voucherBusiness.id,'vendor',voucherVendor.id,pakistanToday());
+    assert.equal(voucherCustomerReport.reconciliation.partyBalance,'125');
+    assert.equal(voucherVendorReport.reconciliation.partyBalance,'25');
+    assert.equal(voucherCustomerReport.reconciliation.unexplainedDifference,'0');
+    assert.equal(voucherVendorReport.reconciliation.unexplainedDifference,'0');
+    const voucherCount=()=>prisma.journalEntry.count({where:{businessId:voucherBusiness.id}});
+    const invalidVoucher=(patch:Partial<typeof voucherDto.lines[number]>)=>({...voucherDto,operationId:randomUUID(),lines:[{...voucherDto.lines[0],...patch},...voucherDto.lines.slice(1)]});
+    await assert.rejects(voucherAccounting.createJournalEntry(user.id,voucherBusiness.id,invalidVoucher({partyId:foreignCustomer.id})),/inactive or foreign customer/);
+    await assert.rejects(voucherAccounting.createJournalEntry(user.id,voucherBusiness.id,invalidVoucher({partyType:'vendor',partyId:voucherVendor.id})),/Party type/);
+    await assert.rejects(voucherAccounting.createJournalEntry(user.id,voucherBusiness.id,invalidVoucher({partyId:undefined})),/party type and party/);
+    await assert.rejects(voucherAccounting.createJournalEntry(staff.id,voucherBusiness.id,{...voucherDto,operationId:randomUUID()}),/Authorized accounting access/);
+    await prisma.customer.update({where:{id:voucherCustomer.id},data:{isActive:false}});
+    await assert.rejects(voucherAccounting.createJournalEntry(user.id,voucherBusiness.id,{...voucherDto,operationId:randomUUID()}),/inactive or foreign customer/);
+    await prisma.accountingPeriod.update({where:{id:voucherPeriod.id},data:{status:'FINAL_CLOSED'}});
+    await assert.rejects(voucherAccounting.createJournalEntry(user.id,voucherBusiness.id,{narration:'Closed voucher',operationId:randomUUID(),lines:[{accountId:voucherCash.id,debit:1,credit:0},{accountId:voucherSales.id,debit:0,credit:1}]}),/no longer open/);
+    assert.equal(await voucherCount(),1);
+    console.log('10 journal voucher party, permission, idempotency and period checks passed.');
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }
 }

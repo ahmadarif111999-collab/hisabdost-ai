@@ -63,7 +63,9 @@ type JournalLine = {
 
   description?: string;
 
-  partyType?: string;
+  partyType?: string | null;
+  partyName?: string | null;
+  partyCode?: string | null;
 };
 
 type JournalEntry = {
@@ -613,6 +615,7 @@ export default function JournalReferencePage() {
 
                             <td className="px-4 py-3 text-slate-600">
                               {line.costCentreCode&&<div className="mb-1 text-xs font-semibold text-emerald-700">Cost centre: {line.costCentreCode} — {line.costCentreName}</div>}
+                              {line.partyName&&<div className="mb-1 text-xs font-semibold text-slate-700">{line.partyType==='customer'?'Customer':'Vendor'}: {line.partyCode?`${line.partyCode} — `:''}{line.partyName}</div>}
                               {line.description ||
                                 '-'}
                             </td>

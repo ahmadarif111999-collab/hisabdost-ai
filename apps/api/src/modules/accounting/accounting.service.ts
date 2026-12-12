@@ -1,7 +1,7 @@
 import { lockDimensions, validateAccountParent, validateJournalDimensions } from '../../common/accounting-dimensions.util';
-import { findOrCreatePostingParty } from '../../common/party-master.util';
+import { findOrCreatePostingParty, lockPartyMaster } from '../../common/party-master.util';
 import { balanceJournalFilter } from '../../common/accounting-balance.util';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Account, AccountType, Prisma } from '@prisma/client';
 import { executePosting, journalAmounts, newPostingReference, positiveAmount } from '../../common/accounting-posting.util';
 import { ReferenceNumbersService } from '../reference-numbers/reference-numbers.service';
@@ -538,8 +538,47 @@ export class AccountingService {
     );
   }
 
+  private journalAccess(access: Awaited<ReturnType<BusinessesService['getUserAccessForBusiness']>>) {
+    const firm = Boolean(access.firmMembership && ['OWNER','ADMIN','ACCOUNTANT','FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','FIRM_ACCOUNTANT','SUPER_ADMIN'].includes(access.firmMembership.role));
+    const client = Boolean(access.clientMembership && ['CLIENT_OWNER','CLIENT_MANAGER'].includes(access.clientMembership.role));
+    return { canPost: firm || client, canPostReviewAccounts: firm };
+  }
+
+  // Same control-account hierarchy convention as the existing party subledger.
+  private journalControlKind(accounts: Array<{id:string;code:string;type:string;parentAccountId:string|null}>, id: string) {
+    const byId = new Map(accounts.map(a => [a.id, a]));
+    const initial = byId.get(id);
+    const seen = new Set<string>();
+    let current = initial;
+    while (current && current.type === initial?.type && !seen.has(current.id)) {
+      if (current.code === '1100' && current.type === 'ASSET') return 'customer';
+      if (current.code === '2000' && current.type === 'LIABILITY') return 'vendor';
+      seen.add(current.id);
+      current = current.parentAccountId ? byId.get(current.parentAccountId) : undefined;
+    }
+    return null;
+  }
+
+  async journalOptions(userId: string, businessId: string) {
+    const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
+    const permission = this.journalAccess(access);
+    const [accounts, customers, vendors, costCentres] = await Promise.all([
+      this.prisma.account.findMany({ where: { businessId }, orderBy: { code: 'asc' }, select: {id:true,code:true,name:true,type:true,parentAccountId:true,isActive:true,requiresReview:true} }),
+      this.prisma.customer.findMany({where:{businessId,isActive:true},orderBy:{name:'asc'},select:{id:true,name:true,code:true}}),
+      this.prisma.vendor.findMany({where:{businessId,isActive:true},orderBy:{name:'asc'},select:{id:true,name:true,code:true}}),
+      this.prisma.costCentre.findMany({where:{businessId,isActive:true},orderBy:{code:'asc'},select:{id:true,name:true,code:true}}),
+    ]);
+    return { businessId, currency:access.business.baseCurrency, ...permission, accounts:accounts.filter(a=>a.isActive).map(a=>({...a,partyKind:this.journalControlKind(accounts,a.id)})), customers,vendors,costCentres };
+  }
+
   async createJournalEntry(userId: string, businessId: string, dto: CreateJournalEntryDto) {
-    await this.businesses.getAccessibleBusiness(userId, businessId);
+    const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
+    const permission = this.journalAccess(access);
+    if (!permission.canPost) throw new ForbiddenException('Authorized accounting access is required to post journal vouchers.');
+    if (typeof dto.narration !== 'string' || !dto.narration.trim() || dto.narration.length > 1000) throw new BadRequestException('Enter a journal narration of 1 to 1000 characters.');
+    if (!Array.isArray(dto.lines) || dto.lines.length > 200) throw new BadRequestException('A journal voucher may contain up to 200 lines.');
+    journalAmounts(dto.lines);
+    if (dto.date && (!/^\d{4}-\d{2}-\d{2}$/.test(dto.date) || !Number.isFinite(new Date(dto.date).getTime()) || new Date(dto.date).toISOString().slice(0,10) !== dto.date)) throw new BadRequestException('Use a valid accounting date in YYYY-MM-DD format.');
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
     return executePosting(this.prisma, businessId, userId, 'journal', dto,
@@ -548,9 +587,27 @@ export class AccountingService {
 
         const { debitTotal, creditTotal } = journalAmounts(dto.lines);
         const accountIds = [...new Set(dto.lines.map((line) => line.accountId))];
-        const count = await tx.account.count({ where: { id: { in: accountIds }, businessId, isActive: true } });
-        if (count !== accountIds.length) throw new BadRequestException('Journal contains an inactive or foreign account.');
+        await lockDimensions(tx, businessId);
+        const accounts = await tx.account.findMany({where:{businessId},select:{id:true,code:true,type:true,parentAccountId:true,isActive:true,requiresReview:true}});
+        const byId = new Map(accounts.map(a=>[a.id,a]));
+        if (accountIds.some(id=>!byId.get(id)?.isActive)) throw new BadRequestException('Journal contains an inactive or foreign account.');
+        if (!permission.canPostReviewAccounts && accountIds.some(id=>byId.get(id)?.requiresReview)) throw new ForbiddenException('A firm accountant must post vouchers involving accounts flagged for review.');
         await validateJournalDimensions(tx, businessId, dto.lines);
+        // Lock party master writers in a fixed order before validating existing party IDs.
+        for (const kind of ['customer','vendor'] as const) {
+          if (dto.lines.some(l=>l.partyType===kind)) await lockPartyMaster(tx,businessId,kind);
+        }
+        const customerIds = new Set<string>(), vendorIds = new Set<string>();
+        for (const line of dto.lines) {
+          const kind = this.journalControlKind(accounts,line.accountId);
+          const hasType = line.partyType != null, hasId = line.partyId != null;
+          if (hasType !== hasId || (hasType && (line.partyType !== 'customer' && line.partyType !== 'vendor' || typeof line.partyId !== 'string' || !line.partyId.trim()))) throw new BadRequestException('Select a valid party type and party together.');
+          if (kind && line.partyType && kind !== line.partyType) throw new BadRequestException('Party type does not match the control account.');
+          if (line.partyType === 'customer') customerIds.add(line.partyId!);
+          if (line.partyType === 'vendor') vendorIds.add(line.partyId!);
+        }
+        if (customerIds.size && await tx.customer.count({where:{businessId,isActive:true,id:{in:[...customerIds]}}}) !== customerIds.size) throw new BadRequestException('Journal contains an inactive or foreign customer.');
+        if (vendorIds.size && await tx.vendor.count({where:{businessId,isActive:true,id:{in:[...vendorIds]}}}) !== vendorIds.size) throw new BadRequestException('Journal contains an inactive or foreign vendor.');
 
         const entry = await tx.journalEntry.create({
           data: {
@@ -564,6 +621,8 @@ export class AccountingService {
               create: dto.lines.map((line) => ({
                 accountId: line.accountId,
                 costCentreId: line.costCentreId || null,
+                partyType: line.partyType || null,
+                partyId: line.partyId || null,
                 debit: line.debit || 0,
                 credit: line.credit || 0,
                 description: line.description,
@@ -585,7 +644,7 @@ export class AccountingService {
           debitTotal,
           creditTotal,
           period: period.label,
-          dimensions: dto.lines.map(line => ({ accountId: line.accountId, costCentreId: line.costCentreId || null })),
+          dimensions: dto.lines.map(line => ({ accountId: line.accountId, costCentreId: line.costCentreId || null, partyType: line.partyType || null, partyId: line.partyId || null })),
         }, tx);
 
         const entryNo = await newPostingReference(tx, this.references, businessId, 'journal', entry.id, entryDate);
