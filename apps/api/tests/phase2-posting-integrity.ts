@@ -540,6 +540,41 @@ async function main() {
     await assert.rejects(voucherAccounting.createTreasuryVoucher(user.id,voucherBusiness.id,{...treasuryInput,operationId:randomUUID()}),/no longer open/);
     assert.equal(await voucherCount(),6);
     console.log('11 treasury voucher references, replay, subledger, contra and isolation checks passed.');
+    // 12A: invoice line accounting, idempotency, authorization and exact references.
+    await prisma.accountingPeriod.update({where:{id:voucherPeriod.id},data:{status:'OPEN'}});
+    const invoice12Business = await prisma.business.update({where:{id:voucherBusiness.id},data:{isSalesTaxRegistered:true}});
+    const invoice12Access = {getUserAccessForBusiness:async(id:string,company:string)=>{assert.equal(company,voucherBusiness.id);return {business:invoice12Business,firmMembership:id===user.id?{role:'FIRM_ACCOUNTANT'}:null,clientMembership:id===user.id?null:{role:'CLIENT_STAFF'}};},getAccessibleBusiness:async(_id:string,company:string)=>{assert.equal(company,voucherBusiness.id);return invoice12Business;}} as unknown as BusinessesService;
+    const invoice12Service = new InvoicesService(prisma,invoice12Access,{ensurePostingAllowed:async()=>voucherPeriod} as unknown as PeriodsService,refs);
+    const invoice12Tax = await account('2200','Sales tax payable','LIABILITY',voucherBusiness.id);
+    const invoice12Ar = await prisma.account.create({data:{businessId:voucherBusiness.id,code:'1101',name:'Trade receivables',type:'ASSET',parentAccountId:voucherAr.id}});
+    const invoice12Payload = {operationId:randomUUID(),customerId:voucherCustomer.id,receivableAccountId:invoice12Ar.id,invoiceDate:pakistanToday(),dueDate:pakistanToday(),items:[{description:'Goods',quantity:2,unitPrice:100,discountAmount:20,taxAmount:18,accountId:voucherSales.id,costCentreId:voucherCentre.id},{description:'Service',quantity:1,unitPrice:50,accountId:voucherSales.id}]};
+    const invoice12Before = await voucherCount();
+    const invoice12Pair = await Promise.all([invoice12Service.create(user.id,voucherBusiness.id,invoice12Payload),invoice12Service.create(user.id,voucherBusiness.id,invoice12Payload)]);
+    assert.equal(invoice12Pair[0].id,invoice12Pair[1].id);
+    assert.equal(await voucherCount(),invoice12Before+1);
+    const invoice12Row=await prisma.invoice.findUniqueOrThrow({where:{id:invoice12Pair[0].id},include:{items:true}});
+    assert(invoice12Row.subtotal.eq(250)&&invoice12Row.discountAmount.eq(20)&&invoice12Row.taxAmount.eq(18)&&invoice12Row.totalAmount.eq(248));
+    const invoice12Entry=await prisma.journalEntry.findFirstOrThrow({where:{businessId:voucherBusiness.id,sourceType:'invoice',sourceId:invoice12Row.id},include:{lines:true}});
+    assert(invoice12Entry.lines.some(l=>l.accountId===invoice12Ar.id&&l.partyId===voucherCustomer.id&&l.debit.eq(248)));
+    assert(invoice12Entry.lines.some(l=>l.accountId===voucherSales.id&&l.credit.eq(180)&&l.costCentreId===voucherCentre.id));
+    assert(invoice12Entry.lines.some(l=>l.accountId===invoice12Tax.id&&l.credit.eq(18)));
+    assert.equal(invoice12Entry.lines.reduce((n,l)=>n+Number(l.debit)-Number(l.credit),0),0);
+    assert.match(invoice12Pair[0].journalReference,/^JE-/);
+    const invoice12Statement=await voucherSubledger.read(user.id,voucherBusiness.id,'customer',voucherCustomer.id,pakistanToday());
+    assert.equal(invoice12Statement.reconciliation.partyBalance,'323');
+    assert.equal(invoice12Statement.reconciliation.unexplainedDifference,'0');
+    assert('items' in invoice12Statement && invoice12Statement.items?.some(i=>i.reference===invoice12Row.invoiceNumber&&i.dueBasis==='Invoice due date'&&i.remaining==='248'));
+    assert.equal((await invoice12Service.detail(user.id,voucherBusiness.id,invoice12Row.invoiceNumber)).id,invoice12Row.id);
+    await assert.rejects(invoice12Service.create(staff.id,voucherBusiness.id,{...invoice12Payload,operationId:randomUUID()}),/Authorized accounting access/);
+    await assert.rejects(invoice12Service.create(user.id,voucherBusiness.id,{...invoice12Payload,operationId:randomUUID(),customerId:foreignCustomer.id}),/active customer/);
+    await assert.rejects(invoice12Service.create(user.id,voucherBusiness.id,{...invoice12Payload,operationId:randomUUID(),receivableAccountId:voucherCash.id}),/receivable control/);
+    await assert.rejects(invoice12Service.create(user.id,voucherBusiness.id,{...invoice12Payload,operationId:randomUUID(),items:[{...invoice12Payload.items[0],discountAmount:201}]}),/Discount/);
+    await assert.rejects(invoice12Service.create(user.id,voucherBusiness.id,{...invoice12Payload,operationId:randomUUID(),items:[{...invoice12Payload.items[0],accountId:foreign.id}]}),/income accounts/);
+    await assert.rejects(invoice12Service.create(user.id,voucherBusiness.id,{...invoice12Payload,operationId:randomUUID(),items:[{...invoice12Payload.items[0],costCentreId:foreignCentre.id}]}),/foreign cost centre/);
+    await prisma.accountingPeriod.update({where:{id:voucherPeriod.id},data:{status:'FINAL_CLOSED'}});
+    await assert.rejects(invoice12Service.create(user.id,voucherBusiness.id,{...invoice12Payload,operationId:randomUUID()}),/no longer open/);
+    assert.equal(await voucherCount(),invoice12Before+1);
+    console.log('12A invoice accounting, references, replay, permissions and isolation checks passed.');
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }
 }

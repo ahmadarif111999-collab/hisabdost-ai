@@ -14,6 +14,11 @@ export class InvoicesController {
     return this.invoices.list(user.sub, businessId);
   }
 
+  @Get(':referenceNo')
+  detail(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string, @Param('referenceNo') referenceNo: string) {
+    return this.invoices.detail(user.sub, businessId, referenceNo);
+  }
+
   @Post()
   create(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string, @Body() dto: CreateInvoiceDto) {
     return this.invoices.create(user.sub, businessId, dto);
