@@ -1,3 +1,4 @@
+import { treasuryKind } from '../../common/treasury-account.util';
 import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { AccountType } from '@prisma/client';
@@ -550,7 +551,7 @@ export class AccountingReportingService {
 
     const rows = balances
       .filter((row) => row.type === 'ASSET')
-      .filter((row) => /cash|bank|wallet|easypaisa|jazzcash/i.test(row.name))
+      .filter((row) => row.treasuryKind || /cash|bank|wallet|easypaisa|jazzcash/i.test(row.name))
       .map((row) => ({
         code: row.code,
         account: row.name,
@@ -748,6 +749,7 @@ export class AccountingReportingService {
         code: account.code,
         name: account.name,
         type: account.type,
+        treasuryKind: treasuryKind(accounts,account.id),
         openingBalance,
         periodDebit,
         periodCredit,

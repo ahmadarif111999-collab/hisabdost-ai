@@ -27,7 +27,7 @@ const clientGroups: Group[] = [
   { title: 'Accounting', items: [item('Transaction centre', '/transactions'), item('New journal voucher', '/journal-voucher'), item('Journals', '/journals'), item('Chart of accounts', '/accounts'), item('Cost centres', '/cost-centres'), item('General ledgers', '/ledgers')] },
   { title: 'Sales', items: [item('Customers', '/customers'), item('Invoices', '/invoices')] },
   { title: 'Purchasing', items: [item('Vendors', '/vendors'), item('Purchase register', '/purchases'), item('Expense register', '/expenses')] },
-  { title: 'Treasury', items: [item('Cash & bank', '/cash-bank')] },
+  { title: 'Treasury', items: [item('Cash & bank', '/cash-bank'), item('Treasury vouchers', '/treasury-voucher')] },
   { title: 'Reports', items: [item('Financial statements', '/financial-statements'), item('Report builder', '/reports'), item('Report requests', '/report-requests'), item('Export history', '/export-history'), item('Compliance', '/compliance')] },
   { title: 'Documents', items: [item('Document vault', '/documents'), item('Missing documents', '/documents?missing=true')] },
   { title: 'Setup', items: [item('Accounting periods', '/periods'), item('AI approvals', '/approvals'), item('Users & access', '/accountant')] },

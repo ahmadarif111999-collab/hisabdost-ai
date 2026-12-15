@@ -1,3 +1,4 @@
+import { treasuryKind } from '../../common/treasury-account.util';
 import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import { Injectable } from '@nestjs/common';
 import { AccountType } from '@prisma/client';
@@ -547,7 +548,7 @@ export class FinancialStatementsService {
       /tax|withholding|advance income|sales tax|income tax/i.test(account.name),
     );
 
-    const cashAccounts = accounts.filter((account) => this.isCashAccount(account));
+    const cashAccounts = accounts.filter((account) => account.type==='ASSET'&&(this.isCashAccount(account)||treasuryKind(accounts,account.id)));
     const ppeAccounts = accounts.filter((account) =>
       /fixed asset|property|plant|equipment|vehicle|furniture|computer|machinery/i.test(account.name),
     );
@@ -794,7 +795,7 @@ export class FinancialStatementsService {
       },
     });
 
-    return accounts.filter((account) => this.isCashAccount(account));
+    return accounts.filter((account) => account.type==='ASSET'&&(this.isCashAccount(account)||treasuryKind(accounts,account.id)));
   }
 
   private isCashAccount(account: { code: string; name: string }) {

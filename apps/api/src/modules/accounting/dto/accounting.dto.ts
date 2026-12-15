@@ -133,6 +133,20 @@ export class CreatePaymentDto {
   notes?: string;
 }
 
+export class TreasuryVoucherDto {
+  @IsString() operationId!: string;
+  @IsIn(['BPV','BRV','CPV','CRV','CV']) voucherType!: 'BPV' | 'BRV' | 'CPV' | 'CRV' | 'CV';
+  @IsString() treasuryAccountId!: string;
+  @IsString() counterAccountId!: string;
+  @IsNumber() @Min(0.01) amount!: number;
+  @IsString() date!: string;
+  @IsString() narration!: string;
+  @IsOptional() @IsString() partyId?: string;
+  @IsOptional() @IsString() treasuryCostCentreId?: string;
+  @IsOptional() @IsString() counterCostCentreId?: string;
+  @IsOptional() @IsString() externalReference?: string;
+}
+
 export class CreateAccountDto {
   @IsOptional()
   @IsString()
