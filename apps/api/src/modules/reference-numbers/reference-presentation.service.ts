@@ -931,6 +931,7 @@ export class ReferencePresentationService {
       const journal = journalBySource.get(payment.id);
       const createdBy = this.cleanPerson(users.get(journal?.createdById));
       const party =
+        (payment.partyType === 'customer' ? customers.get(payment.partyId) : payment.partyType === 'vendor' ? vendors.get(payment.partyId) : undefined) ||
         customers.get(payment.customerId) ||
         vendors.get(payment.vendorId || payment.supplierId) ||
         payment.partyName ||
@@ -938,7 +939,7 @@ export class ReferencePresentationService {
         payment.vendorName ||
         'Not specified';
       const accountId =
-        payment.accountId || payment.bankAccountId || payment.cashAccountId;
+        payment.paymentAccountId || payment.accountId || payment.bankAccountId || payment.cashAccountId;
 
       return {
         Reference: paymentReferences[payment.id],
@@ -954,12 +955,13 @@ export class ReferencePresentationService {
         Amount: this.numberValue(payment.amount || payment.totalAmount),
         'External Bank / Cheque Reference':
           payment.externalReference ||
+          payment.referenceNo ||
           payment.transactionReference ||
           payment.chequeNumber ||
           payment.reference ||
           'Not provided',
         Description:
-          payment.description || payment.narration || 'No description',
+          payment.notes || payment.description || payment.narration || 'No description',
         'Created By': this.personLabel(createdBy) || 'Unknown user',
         Status: payment.status || 'Posted',
       };

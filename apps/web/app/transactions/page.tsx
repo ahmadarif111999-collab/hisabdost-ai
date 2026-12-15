@@ -494,6 +494,11 @@ export default function TransactionsPage() {
               {[
                 ['/journal-voucher','JV','New journal voucher','Multiple debit and credit lines, parties and cost centres'],
                 ['/journals','JE','Journal register','Review posted journals and permanent references'],
+                ['/treasury-voucher?type=BPV','BPV','Bank payment','Pay from a selected bank account'],
+                ['/treasury-voucher?type=BRV','BRV','Bank receipt','Receive into a selected bank account'],
+                ['/treasury-voucher?type=CPV','CPV','Cash payment','Cash disbursement'],
+                ['/treasury-voucher?type=CRV','CRV','Cash receipt','Cash collection'],
+                ['/treasury-voucher?type=CV','CV','Contra voucher','Transfer between treasury accounts'],
                 ['/cash-bank','CB','Cash & bank','Review receipts and payments'],
                 ['/invoices','SI','Sales invoices','Open the invoice register'],
                 ['/purchases','PI','Purchases','Open the purchase register'],

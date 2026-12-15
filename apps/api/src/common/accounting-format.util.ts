@@ -54,6 +54,7 @@ export function sourceTypeLabel(sourceType?: string | null) {
     expense: 'Expense',
     payment: 'Payment',
     receipt: 'Receipt',
+    contra_transfer: 'Contra voucher',
     opening_balance: 'Opening balance',
     closing_entry: 'Closing entry',
     system: 'System entry',

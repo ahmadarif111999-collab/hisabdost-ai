@@ -24,6 +24,7 @@ import {
   CreateExpenseDto,
   CreateJournalEntryDto,
   CreatePaymentDto,
+  TreasuryVoucherDto,
   CreatePurchaseDto,
   CreateSaleDto,
   ExportReportDto,
@@ -181,6 +182,11 @@ export class AccountingController {
       businessId,
       dto,
     );
+  }
+
+  @Post('treasury-vouchers')
+  treasuryVoucher(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string, @Body() dto: TreasuryVoucherDto) {
+    return this.accounting.createTreasuryVoucher(user.sub,businessId,dto);
   }
 
   @Get('journal-options')

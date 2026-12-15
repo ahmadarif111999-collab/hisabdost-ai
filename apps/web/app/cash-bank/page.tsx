@@ -341,6 +341,7 @@ export default function CashBankPage() {
                 ? 'Refreshing...'
                 : 'Refresh balances'}
             </button>
+            <Link href="/treasury-voucher" className="hd-register-action">New treasury voucher</Link>
           </div>
 
           {error && (

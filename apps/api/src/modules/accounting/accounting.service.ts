@@ -1,3 +1,4 @@
+import { treasuryKind } from '../../common/treasury-account.util';
 import { lockDimensions, validateAccountParent, validateJournalDimensions } from '../../common/accounting-dimensions.util';
 import { findOrCreatePostingParty, lockPartyMaster } from '../../common/party-master.util';
 import { balanceJournalFilter } from '../../common/accounting-balance.util';
@@ -14,6 +15,7 @@ import {
   CreateExpenseDto,
   CreateJournalEntryDto,
   CreatePaymentDto,
+  TreasuryVoucherDto,
   CreatePurchaseDto,
   CreateSaleDto,
   ExportReportDto,
@@ -568,7 +570,59 @@ export class AccountingService {
       this.prisma.vendor.findMany({where:{businessId,isActive:true},orderBy:{name:'asc'},select:{id:true,name:true,code:true}}),
       this.prisma.costCentre.findMany({where:{businessId,isActive:true},orderBy:{code:'asc'},select:{id:true,name:true,code:true}}),
     ]);
-    return { businessId, currency:access.business.baseCurrency, ...permission, accounts:accounts.filter(a=>a.isActive).map(a=>({...a,partyKind:this.journalControlKind(accounts,a.id)})), customers,vendors,costCentres };
+    return { businessId, currency:access.business.baseCurrency, ...permission, accounts:accounts.filter(a=>a.isActive).map(a=>({...a,partyKind:this.journalControlKind(accounts,a.id),treasuryKind:treasuryKind(accounts,a.id)})), customers,vendors,costCentres };
+  }
+
+  async createTreasuryVoucher(userId: string, businessId: string, dto: TreasuryVoucherDto) {
+    const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
+    const permission = this.journalAccess(access);
+    if (!permission.canPost) throw new ForbiddenException('Authorized accounting access is required to post treasury vouchers.');
+    if (!['BPV','BRV','CPV','CRV','CV'].includes(dto.voucherType)) throw new BadRequestException('Invalid treasury voucher type.');
+    if (!dto.operationId) throw new BadRequestException('Posting operation ID is required.');
+    positiveAmount(dto.amount);
+    if (dto.amount > 99999999999.99 || new Prisma.Decimal(dto.amount).decimalPlaces() > 2) throw new BadRequestException('Use an amount with at most two decimal places.');
+    if (!dto.date || !/^\d{4}-\d{2}-\d{2}$/.test(dto.date) || !Number.isFinite(new Date(dto.date).getTime()) || new Date(dto.date).toISOString().slice(0,10)!==dto.date) throw new BadRequestException('Use a valid accounting date in YYYY-MM-DD format.');
+    if (!dto.narration?.trim() || dto.narration.length > 1000 || (dto.externalReference?.length || 0)>200) throw new BadRequestException('Enter narration (up to 1000 characters) and an optional reference (up to 200 characters).');
+    if (!dto.treasuryAccountId || !dto.counterAccountId || dto.treasuryAccountId===dto.counterAccountId) throw new BadRequestException('Choose two different accounts.');
+    const entryDate = new Date(dto.date);
+    const transfer = dto.voucherType==='CV';
+    const receipt = dto.voucherType==='BRV'||dto.voucherType==='CRV';
+    return executePosting(this.prisma,businessId,userId,'treasury_voucher',dto,
+      ()=>this.periods.ensurePostingAllowed(userId,businessId,entryDate),async(tx,period)=>{
+        await lockDimensions(tx,businessId);
+        const accounts=await tx.account.findMany({where:{businessId},select:{id:true,code:true,type:true,parentAccountId:true,isActive:true,requiresReview:true}});
+        const treasury=accounts.find(a=>a.id===dto.treasuryAccountId),counter=accounts.find(a=>a.id===dto.counterAccountId);
+        if (!treasury?.isActive || !counter?.isActive) throw new BadRequestException('Choose active accounts in this company.');
+        if (!permission.canPostReviewAccounts&&(treasury.requiresReview||counter.requiresReview)) throw new ForbiddenException('A firm accountant must post accounts flagged for review.');
+        const kind=treasuryKind(accounts,treasury.id),otherKind=treasuryKind(accounts,counter.id);
+        // Retain legacy name-classified cash accounts as ineligible counterparties;
+        // users must put them under an explicit treasury root before using the new voucher path.
+        const counterName=await tx.account.findUniqueOrThrow({where:{id:counter.id},select:{name:true}});
+        if (!kind || (!transfer && kind !== (dto.voucherType.startsWith('B')?'bank':'cash'))) throw new BadRequestException('Select a treasury account matching the voucher type.');
+        if (transfer ? !otherKind : !!otherKind || counter.type==='ASSET' && /cash|bank|wallet|easypaisa|jazzcash/i.test(counterName.name)) throw new BadRequestException(transfer?'Select a second treasury account.':'Use a contra voucher for transfers between treasury accounts.');
+        const partyKind=transfer?null:this.journalControlKind(accounts,counter.id);
+        if (partyKind && !dto.partyId || !partyKind && dto.partyId) throw new BadRequestException('Select a party for a receivable or payable control account only.');
+        if (partyKind && ((receipt&&partyKind!=='customer')||(!receipt&&partyKind!=='vendor'))) throw new BadRequestException('Use a journal voucher for customer refunds or supplier refunds.');
+        if (partyKind) {
+          await lockPartyMaster(tx,businessId,partyKind);
+          const where={id:dto.partyId,businessId,isActive:true};
+          const found=partyKind==='customer'?await tx.customer.findFirst({where}):await tx.vendor.findFirst({where});
+          if (!found) throw new BadRequestException('Select an active party in this company.');
+        }
+        const lines=[
+          {accountId:treasury.id,debit:receipt?dto.amount:0,credit:receipt?0:dto.amount,costCentreId:dto.treasuryCostCentreId||null},
+          {accountId:counter.id,debit:receipt?0:dto.amount,credit:receipt?dto.amount:0,costCentreId:dto.counterCostCentreId||null,partyType:partyKind,partyId:dto.partyId||null},
+        ];
+        await validateJournalDimensions(tx,businessId,lines);
+        journalAmounts(lines);
+        const payment=transfer?null:await tx.payment.create({data:{businessId,direction:receipt?'received':'paid',partyType:partyKind,partyId:dto.partyId||null,amount:dto.amount,paymentMethod:kind,paymentAccountId:treasury.id,paymentDate:entryDate,referenceNo:dto.externalReference?.trim()||null,notes:dto.narration.trim()}});
+        const sourceType=transfer?'contra_transfer':partyKind==='customer'?'customer_payment':partyKind==='vendor'?'supplier_payment':'payment';
+        const entry=await tx.journalEntry.create({data:{businessId,accountingPeriodId:period.id,entryDate,sourceType,sourceId:payment?.id,narration:dto.narration.trim(),createdById:userId,lines:{create:lines.map(line=>({...line,description:transfer&&dto.externalReference?.trim()?`External reference: ${dto.externalReference.trim()}`:undefined}))}},include:{lines:{include:{account:true}},accountingPeriod:true}});
+        const entryNo=await newPostingReference(tx,this.references,businessId,'journal',entry.id,entryDate);
+        const paymentNo=payment?await newPostingReference(tx,this.references,businessId,receipt?'receipt':'payment',payment.id,entryDate):null;
+        await this.log(userId,businessId,'TREASURY_VOUCHER_POSTED','JournalEntry',entry.id,{voucherType:dto.voucherType,entryNo,paymentNo,externalReference:dto.externalReference||null,lines},tx);
+        return {message:`${dto.voucherType} posted in ${period.label}`,entry:{...entry,entryNo,referenceNo:entryNo,displayNumber:entryNo},payment:payment?{...payment,paymentNo,referenceNo:paymentNo,displayNumber:paymentNo}:null};
+      });
   }
 
   async createJournalEntry(userId: string, businessId: string, dto: CreateJournalEntryDto) {
@@ -714,7 +768,7 @@ export class AccountingService {
       businessId, companyName: business.name, currency: business.baseCurrency, canCustomize: Boolean(access.firmMembership), preferences, accounts, series,
       workflow: { invoices: pendingInvoices, approvals: pendingAiActions, reportRequests: pendingReportRequests },
       period: { from: start.toISOString().slice(0, 10), to: new Date(end.getTime() - 1).toISOString().slice(0, 10), calendarWarning: overlap },
-      metrics: { sales: income, purchases: Number(purchases._sum.amount ?? 0), expenses, profit: income - expenses, cashBank: balance('1000') + balance('1010') + balance('1020'), receivables: balance('1100'), payables: balance('2000'), missingDocuments: missingDocs },
+      metrics: { sales: income, purchases: Number(purchases._sum.amount ?? 0), expenses, profit: income - expenses, cashBank: accounts.filter(a=>treasuryKind(business.accounts,a.id)).reduce((sum,a)=>sum+a.balance,0), receivables: balance('1100'), payables: balance('2000'), missingDocuments: missingDocs },
     };
   }
 
@@ -1059,24 +1113,8 @@ export class AccountingService {
   async cashBankReport(userId: string, businessId: string, from?: string, to?: string) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 
-    const cashBankAccounts = await this.prisma.account.findMany({
-      where: {
-        businessId,
-        isActive: true,
-        type: 'ASSET',
-        OR: [
-          { code: { in: ['1000', '1010', '1020'] } },
-          { name: { contains: 'cash', mode: 'insensitive' } },
-          { name: { contains: 'bank', mode: 'insensitive' } },
-          { name: { contains: 'wallet', mode: 'insensitive' } },
-          { name: { contains: 'easypaisa', mode: 'insensitive' } },
-          { name: { contains: 'jazzcash', mode: 'insensitive' } },
-        ],
-      },
-      orderBy: {
-        code: 'asc',
-      },
-    });
+    const allAccounts = await this.prisma.account.findMany({where:{businessId},orderBy:{code:'asc'}});
+    const cashBankAccounts = allAccounts.filter(a=>a.isActive&&a.type==='ASSET'&&(treasuryKind(allAccounts,a.id)||/cash|bank|wallet|easypaisa|jazzcash/i.test(a.name)));
 
     const rows: Array<{
       accountId: string;
