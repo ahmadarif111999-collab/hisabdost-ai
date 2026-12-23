@@ -1,3 +1,5 @@
+import { CommercialPurchasesService } from '../src/modules/accounting/commercial-purchases.service';
+import { CommercialPurchaseDto } from '../src/modules/accounting/dto/commercial-purchase.dto';
 import { PartySubledgersService, pakistanToday } from '../src/modules/accounting/party-subledgers.service';
 import { verifyPartySubledgers } from './phase2-party-subledgers';
 import { validateTemplateRows } from '../src/modules/businesses/cost-centre-templates.util';
@@ -575,6 +577,78 @@ async function main() {
     await assert.rejects(invoice12Service.create(user.id,voucherBusiness.id,{...invoice12Payload,operationId:randomUUID()}),/no longer open/);
     assert.equal(await voucherCount(),invoice12Before+1);
     console.log('12A invoice accounting, references, replay, permissions and isolation checks passed.');
+    // 12B.1: multi-line supplier bills, expense vouchers, tax and allocations.
+    await prisma.accountingPeriod.update({where:{id:voucherPeriod.id},data:{status:'OPEN'}});
+    const commercial12Service = new CommercialPurchasesService(prisma,invoice12Access,{ensurePostingAllowed:async()=>voucherPeriod} as unknown as PeriodsService,refs);
+    const commercial12InputTax = await account('1700','Input Sales Tax','ASSET',voucherBusiness.id);
+    const commercial12Stock = await account('1200','Inventory','ASSET',voucherBusiness.id);
+    const commercial12Ap = await prisma.account.create({data:{businessId:voucherBusiness.id,code:'2001',name:'Trade payables',type:'LIABILITY',parentAccountId:voucherAp.id}});
+    const commercial12Doc = await prisma.document.create({data:{businessId:voucherBusiness.id,originalFilename:'supplier-invoice.pdf',fileUrl:'ci-only',fileType:'application/pdf'}});
+    const commercial12Before=await voucherCount();
+    const commercial12VendorBefore=await voucherSubledger.read(user.id,voucherBusiness.id,'vendor',voucherVendor.id,pakistanToday());
+    const commercial12Dto:CommercialPurchaseDto={kind:'purchase',operationId:randomUUID(),date:pakistanToday(),dueDate:pakistanToday(),vendorId:voucherVendor.id,supplierReference:' CI-BILL  001 ',paymentMode:'payable',paymentAccountId:commercial12Ap.id,taxTreatment:'recoverable',documentId:commercial12Doc.id,items:[{description:'Inventory',quantity:2,unitPrice:100,discountAmount:20,taxAmount:18,accountId:commercial12Stock.id,costCentreId:voucherCentre.id},{description:'Freight',quantity:1,unitPrice:50,accountId:treasuryExpense.id}]};
+    const commercial12Pair=await Promise.all([commercial12Service.create(user.id,voucherBusiness.id,commercial12Dto),commercial12Service.create(user.id,voucherBusiness.id,commercial12Dto)]);
+    assert.equal(commercial12Pair[0].id,commercial12Pair[1].id);
+    assert.match(commercial12Pair[0].referenceNo,/^PUR-/);
+    assert.equal(await voucherCount(),commercial12Before+1);
+    const commercial12Bill=await prisma.expense.findUniqueOrThrow({where:{id:commercial12Pair[0].id}});
+    assert(commercial12Bill.amount.eq(248)&&commercial12Bill.taxAmount.eq(18));
+    assert.equal(commercial12Bill.supplierReferenceKey,'CI-BILL 001');
+    const commercial12Detail=await commercial12Service.detail(user.id,voucherBusiness.id,'purchase',commercial12Pair[0].referenceNo);
+    assert.equal(commercial12Detail.referenceNo,commercial12Pair[0].referenceNo);
+    assert.equal(commercial12Detail.document?.filename,'supplier-invoice.pdf');
+    assert.equal((await prisma.document.findUniqueOrThrow({where:{id:commercial12Doc.id}})).linkedEntityId,commercial12Bill.id);
+    const commercial12Journal=await prisma.journalEntry.findFirstOrThrow({where:{businessId:voucherBusiness.id,sourceType:'purchase',sourceId:commercial12Bill.id},include:{lines:true}});
+    const commercial12Open=commercial12Journal.lines.find(l=>l.accountId===commercial12Ap.id&&l.partyId===voucherVendor.id&&l.credit.eq(248));
+    assert(commercial12Open);
+    assert(commercial12Journal.lines.some(l=>l.accountId===commercial12Stock.id&&l.debit.eq(180)&&l.costCentreId===voucherCentre.id));
+    assert(commercial12Journal.lines.some(l=>l.accountId===commercial12InputTax.id&&l.debit.eq(18)&&l.costCentreId===voucherCentre.id));
+    assert(commercial12Journal.lines.some(l=>l.accountId===treasuryExpense.id&&l.debit.eq(50)));
+    assert.equal(commercial12Journal.lines.reduce((n,l)=>n+Number(l.debit)-Number(l.credit),0),0);
+    const commercial12Vendor=await voucherSubledger.read(user.id,voucherBusiness.id,'vendor',voucherVendor.id,pakistanToday());
+    assert.equal(Number(commercial12Vendor.reconciliation.partyBalance),Number(commercial12VendorBefore.reconciliation.partyBalance)+248);
+    assert.equal(commercial12Vendor.reconciliation.unexplainedDifference,'0');
+    assert('items' in commercial12Vendor&&commercial12Vendor.items?.some(i=>i.lineId===commercial12Open.id&&i.dueBasis==='Supplier bill due date'&&i.remaining==='248'));
+    const commercial12PayLine=await prisma.journalLine.findFirstOrThrow({where:{journalEntryId:treasuryPay.entry.id,partyType:'vendor',partyId:voucherVendor.id}});
+    await voucherSubledger.change(user.id,voucherBusiness.id,'vendor',voucherVendor.id,{action:'allocate',operationId:randomUUID(),openLineId:commercial12Open.id,creditLineId:commercial12PayLine.id,amount:'10'});
+    const commercial12Allocated=await voucherSubledger.read(user.id,voucherBusiness.id,'vendor',voucherVendor.id,pakistanToday());
+    assert('items' in commercial12Allocated&&commercial12Allocated.items?.some(i=>i.lineId===commercial12Open.id&&i.remaining==='238'));
+    assert.equal(commercial12Allocated.reconciliation.partyBalance,commercial12Vendor.reconciliation.partyBalance);
+    assert.equal(await voucherCount(),commercial12Before+1);
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,{...commercial12Dto,operationId:randomUUID(),supplierReference:'ci-bill 001',documentId:undefined}),/already recorded/);
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,{...commercial12Dto,items:[{...commercial12Dto.items[0],unitPrice:101}]}),/different details/);
+    const commercial12Fresh={...commercial12Dto,operationId:randomUUID(),supplierReference:'CI-BILL 002',documentId:undefined};
+    await assert.rejects(commercial12Service.create(staff.id,voucherBusiness.id,commercial12Fresh),/Authorized accounting access/);
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,{...commercial12Fresh,vendorId:foreignVendor.id}),/active vendor/);
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,{...commercial12Fresh,documentId:foreignDoc.id}),/unused supporting document/);
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,{...commercial12Fresh,documentId:commercial12Doc.id}),/unused supporting document/);
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,{...commercial12Fresh,paymentAccountId:voucherCash.id}),/matching the payment mode/);
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,{...commercial12Fresh,items:[{...commercial12Dto.items[0],accountId:foreign.id}]}),/active company account/);
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,{...commercial12Fresh,items:[{...commercial12Dto.items[0],costCentreId:foreignCentre.id}]}),/foreign cost centre/);
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,{...commercial12Fresh,items:[{...commercial12Dto.items[0],accountId:voucherCash.id}]}),/expense account/);
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,{...commercial12Fresh,dueDate:'2000-01-01'}),/cannot precede/);
+    const commercial12Paid=await commercial12Service.create(user.id,voucherBusiness.id,{kind:'expense',operationId:randomUUID(),date:pakistanToday(),paymentMode:'paid',paymentAccountId:treasuryChild.id,taxTreatment:'nonrecoverable',items:[{description:'Office costs',quantity:1,unitPrice:100,taxAmount:5,accountId:treasuryExpense.id,costCentreId:voucherCentre.id}]});
+    assert.match(commercial12Paid.referenceNo,/^EXP-/);
+    const commercial12PaidJE=await prisma.journalEntry.findFirstOrThrow({where:{businessId:voucherBusiness.id,sourceType:'expense',sourceId:commercial12Paid.id},include:{lines:true}});
+    assert(commercial12PaidJE.lines.some(l=>l.accountId===treasuryExpense.id&&l.debit.eq(105)));
+    assert(commercial12PaidJE.lines.some(l=>l.accountId===treasuryChild.id&&l.credit.eq(105)&&!l.partyId));
+    assert.equal(await voucherCount(),commercial12Before+2);
+    const commercial12RaceDto={...commercial12Fresh,supplierReference:'CI-BILL-RACE'};
+    const commercial12Race=await Promise.allSettled([
+      commercial12Service.create(user.id,voucherBusiness.id,{...commercial12RaceDto,operationId:randomUUID()}),
+      commercial12Service.create(user.id,voucherBusiness.id,{...commercial12RaceDto,operationId:randomUUID(),supplierReference:' ci-bill-race '}),
+    ]);
+    assert.equal(commercial12Race.filter(r=>r.status==='fulfilled').length,1);
+    assert.equal(commercial12Race.filter(r=>r.status==='rejected').length,1);
+    assert.equal(await prisma.expense.count({where:{businessId:voucherBusiness.id,vendorId:voucherVendor.id,supplierReferenceKey:'CI-BILL-RACE'}}),1);
+    assert.equal(await voucherCount(),commercial12Before+3);
+    const commercial12Recent=await commercial12Service.recent(user.id,voucherBusiness.id,'purchase');
+    assert(commercial12Recent.some(r=>r.referenceNo===commercial12Pair[0].referenceNo));
+    await prisma.accountingPeriod.update({where:{id:voucherPeriod.id},data:{status:'FINAL_CLOSED'}});
+    await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,commercial12Fresh),/no longer open/);
+    assert.equal((await commercial12Service.create(user.id,voucherBusiness.id,commercial12Dto)).id,commercial12Bill.id);
+    assert.equal(await voucherCount(),commercial12Before+3);
+    console.log('12B.1 supplier bill and expense voucher posting, tax, references, due dates, allocation and replay checks passed.');
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }
 }

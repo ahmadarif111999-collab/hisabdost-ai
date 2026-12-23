@@ -1,3 +1,5 @@
+import { CommercialPurchasesController } from './commercial-purchases.controller';
+import { CommercialPurchasesService } from './commercial-purchases.service';
 import { PartySubledgersController } from './party-subledgers.controller';
 import { PartySubledgersService } from './party-subledgers.service';
 import { Module } from '@nestjs/common';
@@ -45,6 +47,7 @@ import { ReportApprovalService } from './report-approval.service';
 
   controllers: [
     AccountingController,
+    CommercialPurchasesController,
     PartySubledgersController,
     AccountingViewsController,
     AccountingReportingController,
@@ -54,6 +57,7 @@ import { ReportApprovalService } from './report-approval.service';
 
   providers: [
     AccountingService,
+    CommercialPurchasesService,
     PartySubledgersService,
     AccountingViewsService,
     AccountingReportingService,

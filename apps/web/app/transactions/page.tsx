@@ -500,9 +500,9 @@ export default function TransactionsPage() {
                 ['/treasury-voucher?type=CRV','CRV','Cash receipt','Cash collection'],
                 ['/treasury-voucher?type=CV','CV','Contra voucher','Transfer between treasury accounts'],
                 ['/cash-bank','CB','Cash & bank','Review receipts and payments'],
-                ['/invoices','SI','Sales invoices','Open the invoice register'],
-                ['/purchases','PI','Purchases','Open the purchase register'],
-                ['/expenses','EX','Expenses','Open the expense register'],
+                ['/invoices/new','SI','New sales invoice','Multi-line customer billing'],
+                ['/purchases/new','PI','New supplier invoice','Multi-line supplier bill with due date'],
+                ['/expenses/new','EX','New expense voucher','Multi-line cost accounts and cost centres'],
               ].map(([href,code,title,detail])=><Link key={href} href={href} className="flex gap-3 rounded-md border border-slate-200 p-3 hover:border-emerald-600 hover:bg-emerald-50"><span className="grid h-10 w-10 shrink-0 place-items-center rounded bg-emerald-50 text-xs font-bold text-emerald-800">{code}</span><span><span className="block font-semibold text-slate-900">{title}</span><span className="block text-xs text-slate-600">{detail}</span></span></Link>)}
             </div>
           </Card>

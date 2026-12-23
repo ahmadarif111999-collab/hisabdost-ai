@@ -1,3 +1,4 @@
+import { commercialAccountLabel } from '../../common/commercial-purchase.util';
 import { treasuryKind } from '../../common/treasury-account.util';
 import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import { BadRequestException, Injectable } from '@nestjs/common';
@@ -506,7 +507,7 @@ export class AccountingReportingService {
       .map((expense) => ({
         date: formatPakistanDate(expense.expenseDate),
         vendor: expense.vendor?.name || '-',
-        account: accountMap[expense.categoryAccountId]?.name || 'Account not found',
+        account: commercialAccountLabel(expense.commercialDetails) || accountMap[expense.categoryAccountId]?.name || 'Account not found',
         description: cleanAccountingNarration(expense.description, reportType),
         amount: Number(expense.amount || 0),
         taxAmount: Number(expense.taxAmount || 0),

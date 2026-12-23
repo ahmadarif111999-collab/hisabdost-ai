@@ -1,3 +1,4 @@
+import { commercialAccountLabel } from '../../common/commercial-purchase.util';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -660,7 +661,7 @@ export class ReferencePresentationService {
       const expense = expenseMap.get(entry.sourceId) || {};
       const document = linkedDocuments.get(expense.id);
       const vendorId = expense.vendorId || expense.supplierId;
-      const accountId = expense.expenseAccountId || expense.accountId;
+      const accountId = expense.categoryAccountId || expense.expenseAccountId || expense.accountId;
       const createdBy = this.cleanPerson(users.get(entry.createdById));
       const approvedBy = this.cleanPerson(users.get(entry.approvedById));
       const documentStatus = document
@@ -679,11 +680,11 @@ export class ReferencePresentationService {
           expense.supplierName ||
           'Not specified',
         Account:
-          accounts.get(accountId) || expense.accountName || 'Not specified',
+          commercialAccountLabel(expense.commercialDetails) || accounts.get(accountId) || expense.accountName || 'Not specified',
         Description:
           expense.description || entry.description || 'No description',
         'Payment Method':
-          expense.paymentMethod || expense.method || 'Not specified',
+          expense.commercialDetails?.paymentAccount || accounts.get(expense.paymentAccountId) || expense.paymentMethod || expense.method || 'Not specified',
         Amount: this.numberValue(
           expense.totalAmount ??
             expense.amount ??
@@ -701,6 +702,8 @@ export class ReferencePresentationService {
         'Created By': this.personLabel(createdBy) || 'Unknown user',
         'Approved By': this.personLabel(approvedBy) || (entry.approvedById ? 'Unknown user' : 'Not approved'),
         Status: expense.status || entry.status || 'Posted',
+        'Supplier Invoice No.': expense.supplierReference || '',
+        'Due Date': expense.dueDate ? this.dateText(expense.dueDate) : '',
       };
     });
     const title = kind === 'expense' ? 'Expense Register' : 'Purchase Register';
@@ -1452,6 +1455,8 @@ export class ReferencePresentationService {
       'Created By',
       'Approved By',
       'Status',
+      'Supplier Invoice No.',
+      'Due Date',
     ];
   }
 
