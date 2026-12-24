@@ -175,7 +175,7 @@ export class FirmService {
   }
 
   async inviteFirmMember(userId: string, dto: InviteFirmMemberDto) {
-    const membership = await this.businesses.ensureFirmUser(userId);
+    const membership = await this.businesses.ensureFirmAdministrator(userId);
 
     const target = await this.prisma.user.findUnique({
       where: {

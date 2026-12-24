@@ -1,3 +1,4 @@
+import { verifyIndividualAccess } from './individual-access';
 import { CommercialPurchasesService } from '../src/modules/accounting/commercial-purchases.service';
 import { CommercialPurchaseDto } from '../src/modules/accounting/dto/commercial-purchase.dto';
 import { PartySubledgersService, pakistanToday } from '../src/modules/accounting/party-subledgers.service';
@@ -679,6 +680,7 @@ async function main() {
     assert.equal((await commercial12Service.create(user.id,voucherBusiness.id,commercial12Dto)).id,commercial12Bill.id);
     assert.equal(await voucherCount(),commercial12Before+3);
     console.log('12B.1 supplier bill and expense voucher posting, tax, references, due dates, allocation and replay checks passed.');
+    await verifyIndividualAccess(prisma);
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }
 }

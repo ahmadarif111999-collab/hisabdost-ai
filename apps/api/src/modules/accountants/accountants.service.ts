@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { BusinessesService } from '../businesses/businesses.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InviteAccountantDto } from './dto/invite-accountant.dto';
@@ -11,7 +11,9 @@ export class AccountantsService {
   ) {}
 
   async list(userId: string, businessId: string) {
+    const admin = await this.businesses.ensureFirmAdministrator(userId);
     const business = await this.businesses.getAccessibleBusiness(userId, businessId);
+    if (business.organizationId !== admin.organizationId) throw new ForbiddenException();
     return this.prisma.organizationMember.findMany({
       where: { organizationId: business.organizationId, role: 'ACCOUNTANT', status: 'active' },
       include: { user: { select: { id: true, name: true, email: true, phone: true } } },
@@ -20,12 +22,18 @@ export class AccountantsService {
   }
 
   async invite(userId: string, businessId: string, dto: InviteAccountantDto) {
+    const admin = await this.businesses.ensureFirmAdministrator(userId);
     const business = await this.businesses.getAccessibleBusiness(userId, businessId);
+    if (business.organizationId !== admin.organizationId) throw new ForbiddenException();
     const accountant = await this.prisma.user.findUnique({ where: { email: dto.email.toLowerCase() } });
     if (!accountant) {
       throw new BadRequestException('For this MVP, the accountant must create an account first using this email. Then invite again.');
     }
 
+    const current = await this.prisma.organizationMember.findUnique({
+      where: { organizationId_userId: {organizationId: business.organizationId, userId: accountant.id} },
+    });
+    if (current && current.role !== 'ACCOUNTANT') throw new BadRequestException('Use firm access settings for an existing member.');
     await this.prisma.organizationMember.upsert({
       where: { organizationId_userId: { organizationId: business.organizationId, userId: accountant.id } },
       update: { role: 'ACCOUNTANT', status: 'active' },

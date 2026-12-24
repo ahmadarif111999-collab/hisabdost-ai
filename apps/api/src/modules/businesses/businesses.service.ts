@@ -16,22 +16,10 @@ const PROBIZ_FIRM = {
   firmUserLimit: 5,
 };
 
-const PROBIZ_PARTNERS = [
-  'ahmadarif111999@gmail.com',
-  'yjavaid01@gmail.com',
-  'maysumzaidi2001@gmail.com',
-  'asfandsajjid@gmail.com',
-  'ali.awan9167@gmail.com',
-];
-
 const AHMAD_EMAIL = 'ahmadarif111999@gmail.com';
 
 function normalizeEmail(email: string) {
   return email.toLowerCase().trim();
-}
-
-function isProBizPartner(email: string) {
-  return PROBIZ_PARTNERS.includes(normalizeEmail(email));
 }
 
 function canGrantClientAccess(email: string) {
@@ -553,17 +541,16 @@ export class BusinessesService {
   }
 
   async getFirmMembership(userId: string) {
-    let membership = await this.findProBizFirmMembership(userId);
+    return this.findProBizFirmMembership(userId);
+  }
 
-    if (membership) {
-      return membership;
+  async ensureFirmAdministrator(userId: string) {
+    const member = await this.ensureFirmUser(userId);
+    if (!['OWNER', 'ADMIN', 'FIRM_OWNER', 'SUPER_ADMIN'].includes(member.role) &&
+        !(member.role === 'FIRM_PARTNER' && canGrantClientAccess(member.user.email))) {
+      throw new ForbiddenException('Only the firm administrator can manage firm access.');
     }
-
-    await this.repairPartnerFirmAccess(userId);
-
-    membership = await this.findProBizFirmMembership(userId);
-
-    return membership;
+    return member;
   }
 
   async getFirmMembershipForBusiness(userId: string, businessId: string) {
@@ -695,98 +682,6 @@ export class BusinessesService {
         createdAt: 'asc',
       },
     });
-  }
-
-  private async getOrCreateProBizFirm() {
-    const existingFirm = await this.prisma.organization.findFirst({
-      where: {
-        name: PROBIZ_FIRM.name,
-        type: PROBIZ_FIRM.type,
-      },
-      orderBy: {
-        createdAt: 'asc',
-      },
-    });
-
-    if (existingFirm) {
-      return this.prisma.organization.update({
-        where: {
-          id: existingFirm.id,
-        },
-        data: {
-          name: PROBIZ_FIRM.name,
-          type: PROBIZ_FIRM.type,
-          planName: PROBIZ_FIRM.planName,
-          clientSlotLimit: PROBIZ_FIRM.clientSlotLimit,
-          firmUserLimit: PROBIZ_FIRM.firmUserLimit,
-        },
-      });
-    }
-
-    return this.prisma.organization.create({
-      data: {
-        name: PROBIZ_FIRM.name,
-        type: PROBIZ_FIRM.type,
-        planName: PROBIZ_FIRM.planName,
-        clientSlotLimit: PROBIZ_FIRM.clientSlotLimit,
-        firmUserLimit: PROBIZ_FIRM.firmUserLimit,
-      },
-    });
-  }
-
-  private async repairPartnerFirmAccess(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: {
-        id: userId,
-      },
-      select: {
-        id: true,
-        email: true,
-      },
-    });
-
-    if (!user || !isProBizPartner(user.email)) {
-      return null;
-    }
-
-    const firm = await this.getOrCreateProBizFirm();
-
-    await this.prisma.organizationMember.upsert({
-      where: {
-        organizationId_userId: {
-          organizationId: firm.id,
-          userId: user.id,
-        },
-      },
-      update: {
-        role: 'FIRM_PARTNER',
-        status: 'active',
-      },
-      create: {
-        organizationId: firm.id,
-        userId: user.id,
-        role: 'FIRM_PARTNER',
-        status: 'active',
-      },
-    });
-
-    await this.prisma.organizationMember.updateMany({
-      where: {
-        userId: user.id,
-        organizationId: {
-          not: firm.id,
-        },
-        status: 'active',
-        organization: {
-          type: PROBIZ_FIRM.type,
-        },
-      },
-      data: {
-        status: 'inactive',
-      },
-    });
-
-    return firm;
   }
 
   private async assertCanGrantClientUserAccess(userId: string, businessId: string) {

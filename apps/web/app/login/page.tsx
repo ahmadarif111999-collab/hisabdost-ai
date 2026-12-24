@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, getToken, setToken } from '@/lib/api';
 
@@ -120,7 +121,7 @@ export default function LoginPage() {
             </p>
             <h2 className="mt-2 text-2xl font-bold text-slate-900">HisabDost AI</h2>
             <p className="mt-2 text-sm text-slate-500">
-              Enter the email and password shared by the firm. Demo login has been removed.
+              Use your individual email and password. Contact your firm administrator if you need to recover access.
             </p>
           </div>
 
@@ -167,6 +168,7 @@ export default function LoginPage() {
               {loading ? 'Signing in...' : 'Login'}
             </button>
           </form>
+          <Link href="/recover" className="mt-4 block text-sm font-medium text-emerald-700 underline">Recover access with a private code</Link>
 
           <div className="mt-5 rounded-2xl bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-800">
             Use dummy data only during beta testing.
