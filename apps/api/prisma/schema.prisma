@@ -88,6 +88,7 @@ enum ComplianceStatus {
 }
 
 model User {
+  sentInvitations TeamInvitation[]
   partnerRecovery PartnerRecovery?
   id                     String                 @id @default(cuid())
   name                   String
@@ -109,6 +110,7 @@ model User {
 }
 
 model Organization {
+  teamInvitations TeamInvitation[]
   feeEntries FirmBillingEntry[]
   id               String                @id @default(cuid())
   name             String
@@ -127,6 +129,8 @@ model Organization {
 }
 
 model OrganizationMember {
+  designation String?
+  extraAccess String[] @default([])
   recoveryCodes PartnerRecovery[]
   id             String       @id @default(cuid())
   organizationId String
@@ -141,6 +145,7 @@ model OrganizationMember {
 }
 
 model Business {
+  teamInvitations TeamInvitation[]
   feeEntries FirmBillingEntry[]
   id                   String                      @id @default(cuid())
   organizationId       String
@@ -192,6 +197,8 @@ model Business {
 }
 
 model BusinessMember {
+  designation String?
+  extraAccess String[] @default([])
   id         String   @id @default(cuid())
   businessId String
   userId     String
@@ -671,6 +678,26 @@ model ReportExportRequest {
   decidedBy         User?         @relation("ReportExportDecidedBy", fields: [decidedById], references: [id])
 
   @@index([businessId, status])
+}
+
+model TeamInvitation {
+  id String @id @default(cuid())
+  organizationId String
+  businessId String?
+  issuedBy String
+  email String
+  designation String
+  role String
+  extraAccess String[] @default([])
+  digest String @unique
+  status String @default("pending")
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  acceptedAt DateTime?
+  organization Organization @relation(fields:[organizationId],references:[id],onDelete:Restrict)
+  business Business? @relation(fields:[businessId],references:[id],onDelete:Restrict)
+  issuer User @relation(fields:[issuedBy],references:[id],onDelete:Restrict)
+  @@index([organizationId,status])
 }
 
 model PartnerRecovery {

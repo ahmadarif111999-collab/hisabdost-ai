@@ -1,3 +1,4 @@
+import { TeamController, TeamService } from './team';
 import { CopiesController,CopiesService } from './copies';
 import { BillingController,BillingService } from './firm-billing';
 import { Module } from '@nestjs/common';
@@ -15,8 +16,8 @@ import { FirmService } from './firm.service';
     BusinessesModule,
     ReferenceNumbersModule,
   ],
-  controllers: [FirmController,BillingController,CopiesController],
-  providers: [FirmService,BillingService,CopiesService],
+  controllers: [TeamController,FirmController,BillingController,CopiesController],
+  providers: [TeamService,FirmService,BillingService,CopiesService],
   exports: [FirmService],
 })
 export class FirmModule {}

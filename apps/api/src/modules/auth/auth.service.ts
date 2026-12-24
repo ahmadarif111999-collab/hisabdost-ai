@@ -168,6 +168,11 @@ export class AuthService {
 
     if (!user || user.passwordHash !== verifiedHash) throw new UnauthorizedException();
 
+    if (!user.memberships.length && (await this.prisma.organizationMember.findFirst({where:{userId,status:'revoked'}}) ||
+        await this.prisma.businessMember.findFirst({where:{userId,status:'revoked'}})) &&
+        !await this.prisma.businessMember.findFirst({where:{userId,status:'active'}})) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
     const token = await this.jwt.signAsync({
       sub: user.id,
       version: user.updatedAt.getTime(),

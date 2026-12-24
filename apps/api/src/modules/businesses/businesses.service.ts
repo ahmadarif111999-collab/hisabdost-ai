@@ -16,16 +16,6 @@ const PROBIZ_FIRM = {
   firmUserLimit: 5,
 };
 
-const AHMAD_EMAIL = 'ahmadarif111999@gmail.com';
-
-function normalizeEmail(email: string) {
-  return email.toLowerCase().trim();
-}
-
-function canGrantClientAccess(email: string) {
-  return normalizeEmail(email) === AHMAD_EMAIL;
-}
-
 export const DEFAULT_ACCOUNTS: Array<{
   code: string;
   name: string;
@@ -186,8 +176,7 @@ export class BusinessesService {
 
   async onboardingOptions(userId: string) {
     const membership = await this.ensureFirmUser(userId);
-    const actor = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
-    return { costCentreTemplates: await templatesFor(this.prisma, membership.organizationId), accounts: await this.onboardingAccounts(membership.organizationId), mandatoryCodes: this.onboardingCore, dashboardMetrics: this.onboardingMetrics, canAssignOwner: !!actor && canGrantClientAccess(actor.email) };
+    return { costCentreTemplates: await templatesFor(this.prisma, membership.organizationId), accounts: await this.onboardingAccounts(membership.organizationId), mandatoryCodes: this.onboardingCore, dashboardMetrics: this.onboardingMetrics, canAssignOwner: false };
   }
 
   async createClientBusiness(userId: string, dto: CreateBusinessDto, clientOwnerEmail?: string) {
@@ -220,16 +209,7 @@ export class BusinessesService {
       if (taxError) throw new BadRequestException(taxError);
       const clientCount = await tx.business.count({ where: { organizationId: organization.id, status: 'active' } });
       if (clientCount >= organization.clientSlotLimit) throw new BadRequestException(`Client slot limit reached (${clientCount}/${organization.clientSlotLimit}).`);
-      let ownerId: string | undefined;
-      if (ownerEmail) {
-        if (setup) {
-          const actor = await tx.user.findUnique({ where: { id: userId }, select: { email: true } });
-          if (!actor || !canGrantClientAccess(actor.email)) throw new ForbiddenException('Only the authorized firm administrator can grant client-user access.');
-        }
-        const owner = await tx.user.findUnique({ where: { email: ownerEmail } });
-        if (setup && !owner) throw new BadRequestException('Client owner must register first, or leave the email blank.');
-        ownerId = owner?.id;
-      }
+      if (ownerEmail) throw new ForbiddenException('Invite the client owner from Users & access after onboarding.');
       const available = setup ? await this.onboardingAccounts(organization.id, tx) : DEFAULT_ACCOUNTS.map(a => ({ ...a, isSystem: true, isActive: true, requiresReview: a.requiresReview ?? false }));
       let accounts = available;
       let earliest = 0, current = 0, month = 7, day = 1;
@@ -272,7 +252,7 @@ export class BusinessesService {
         ...(setup ? { fiscalYearStartMonth: month, fiscalYearStartDay: day, dashboardPreferences: { version: 1, metrics: [...new Set(setup.dashboardMetrics)], accountCodes: [...new Set(setup.dashboardAccountCodes)] } } : {}),
         accounts: { create: accounts },
         complianceEvents: { create: [{ title: 'Monthly bookkeeping close', authority: 'Internal', dueDate: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 5), notes: 'Review sales, purchases, expenses, receipts, receivables, payables, and send to accountant.' }] },
-        ...(ownerId ? { members: { create: { userId: ownerId, role: 'CLIENT_OWNER', status: 'active' } } } : {}),
+
       }, include: { accounts: true, complianceEvents: true, organization: true } });
       if (setup) {
         if (setup.costCentreSelection) await importCentres(tx, organization.id, business.id, userId, parseSelection(setup.costCentreSelection));
@@ -370,71 +350,6 @@ export class BusinessesService {
     };
   }
 
-  async inviteClientUser(userId: string, businessId: string, email: string, role = 'CLIENT_OWNER') {
-    await this.assertCanGrantClientUserAccess(userId, businessId);
-
-    const normalizedEmail = normalizeEmail(email);
-
-    const user = await this.prisma.user.findUnique({
-      where: {
-        email: normalizedEmail,
-      },
-    });
-
-    if (!user) {
-      throw new NotFoundException('Client user must register first before Ahmad can grant access.');
-    }
-
-    const membership = await this.prisma.businessMember.upsert({
-      where: {
-        businessId_userId: {
-          businessId,
-          userId: user.id,
-        },
-      },
-      update: {
-        role,
-        status: 'active',
-      },
-      create: {
-        businessId,
-        userId: user.id,
-        role,
-        status: 'active',
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            phone: true,
-          },
-        },
-      },
-    });
-
-    const access = await this.getUserAccessForBusiness(userId, businessId);
-
-    await this.prisma.auditLog.create({
-      data: {
-        organizationId: access.business.organizationId,
-        businessId,
-        userId,
-        action: 'CLIENT_USER_ACCESS_GRANTED',
-        entityType: 'BusinessMember',
-        entityId: membership.id,
-        afterJson: {
-          clientUserEmail: normalizedEmail,
-          role,
-          grantedBy: AHMAD_EMAIL,
-        },
-      },
-    });
-
-    return membership;
-  }
-
   async getAccessibleBusiness(userId: string, businessId: string) {
     const access = await this.getUserAccessForBusiness(userId, businessId);
     return access.business;
@@ -447,7 +362,7 @@ export class BusinessesService {
         where: { id: businessId, status: 'active' },
         select: {
           organizationId: true, baseCurrency: true, isSalesTaxRegistered: true,
-          members: { where: { userId, status: 'active' }, select: { role: true } },
+          members: { where: { userId, status: 'active' }, select: { role: true, extraAccess:true } },
         },
       }),
       this.prisma.organizationMember.findFirst({
@@ -546,8 +461,7 @@ export class BusinessesService {
 
   async ensureFirmAdministrator(userId: string) {
     const member = await this.ensureFirmUser(userId);
-    if (!['OWNER', 'ADMIN', 'FIRM_OWNER', 'SUPER_ADMIN'].includes(member.role) &&
-        !(member.role === 'FIRM_PARTNER' && canGrantClientAccess(member.user.email))) {
+    if (member.role !== 'FIRM_PARTNER') {
       throw new ForbiddenException('Only the firm administrator can manage firm access.');
     }
     return member;
@@ -684,24 +598,4 @@ export class BusinessesService {
     });
   }
 
-  private async assertCanGrantClientUserAccess(userId: string, businessId: string) {
-    const firmMembership = await this.getFirmMembershipForBusiness(userId, businessId);
-
-    if (!firmMembership) {
-      throw new ForbiddenException('ProBiz Consultants firm access required.');
-    }
-
-    const user = await this.prisma.user.findUnique({
-      where: {
-        id: userId,
-      },
-      select: {
-        email: true,
-      },
-    });
-
-    if (!user || !canGrantClientAccess(user.email)) {
-      throw new ForbiddenException('Only Ahmad can grant client-user access in this partner beta.');
-    }
-  }
 }

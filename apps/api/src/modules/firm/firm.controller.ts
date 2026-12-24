@@ -16,8 +16,6 @@ import {
   ApproveAccountHeadRequestDto,
   CreateAccountTemplateDto,
   CreateClientBusinessDto,
-  InviteClientUserDto,
-  InviteFirmMemberDto,
   RejectRequestDto,
 } from './dto/firm.dto';
 import { FirmService } from './firm.service';
@@ -67,30 +65,6 @@ export class FirmController {
     return this.firm.archiveClient(
       user.sub,
       businessId,
-    );
-  }
-
-  @Post('members/invite')
-  inviteFirmMember(
-    @CurrentUser() user: RequestUser,
-    @Body() dto: InviteFirmMemberDto,
-  ) {
-    return this.firm.inviteFirmMember(
-      user.sub,
-      dto,
-    );
-  }
-
-  @Post('clients/:businessId/users/invite')
-  inviteClientUser(
-    @CurrentUser() user: RequestUser,
-    @Param('businessId') businessId: string,
-    @Body() dto: InviteClientUserDto,
-  ) {
-    return this.firm.inviteClientUser(
-      user.sub,
-      businessId,
-      dto,
     );
   }
 

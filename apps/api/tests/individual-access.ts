@@ -7,6 +7,7 @@ import { AuthService } from '../src/modules/auth/auth.service';
 import { issueRecoveryCode, validRecoveryCode } from '../src/modules/auth/recovery';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { BusinessesService } from '../src/modules/businesses/businesses.service';
+import { TeamService } from '../src/modules/firm/team';
 
 export async function verifyIndividualAccess(prisma: PrismaService) {
   const url = new URL(process.env.DATABASE_URL || 'postgresql://invalid/invalid');
@@ -118,4 +119,29 @@ export async function verifyIndividualAccess(prisma: PrismaService) {
   console.log('Partner-only mail, firm pin, concurrency, delivery failure, limits and revocation passed.');
   console.log('Private operator code, revoked account, expiry, concurrency and replay passed.');
   console.log('Individual login, revoked membership and single-use recovery passed.');
+
+  // Exercise the actual guard and service. A test or preview cannot send mail.
+  const team=new TeamService(prisma,businesses);
+  const roster=await team.list(user.id);
+  assert.equal(roster.mailEnabled,false);
+  assert.equal(roster.roles.length,7);
+  const invitation={email:randomUUID()+'@example.invalid',password:password3,role:'FIRM_PARTNER',designation:'Partner',businessId:'',extraAccess:[]};
+  await assert.rejects(team.invite(user.id,{...invitation,password:randomUUID()}),/Verify/);
+  await assert.rejects(team.invite(user.id,{...invitation,role:'CLIENT_STAFF',businessId:'some-id',extraAccess:['TEMPLATES']}),/valid scope/);
+  await assert.rejects(team.invite(user.id,invitation),/not connected/);
+  assert.equal(await prisma.teamInvitation.count({where:{organizationId:firm.id}}),0);
+  await assert.rejects(team.manage(user.id,{id:member.id,password:password3,action:'firm'}),/Cannot revoke/);
+  const person=await auth.register({email:randomUUID()+'@example.invalid',password:randomUUID(),name:'Isolated colleague'});
+  const colleague=await prisma.organizationMember.create({data:{organizationId:firm.id,userId:person.user.id,role:'FIRM_PARTNER'}});
+  assert.equal((await team.list(person.user.id)).firm.length,2);
+  for(const role of ['FIRM_MANAGER','FIRM_ACCOUNTANT','FIRM_STAFF','ADMIN','FIRM_OWNER','SUPER_ADMIN'] as const) {
+    await prisma.organizationMember.update({where:{id:colleague.id},data:{role}});
+    await assert.rejects(team.list(person.user.id),/administrator/);
+  }
+  const beforeVersion=await prisma.user.findUniqueOrThrow({where:{id:person.user.id}});
+  await team.manage(user.id,{id:colleague.id,password:password3,action:'firm'});
+  assert.equal((await team.list(user.id)).firm.length,1);
+  assert.equal((await prisma.organizationMember.findUniqueOrThrow({where:{id:colleague.id}})).status,'revoked');
+  assert((await prisma.user.findUniqueOrThrow({where:{id:person.user.id}})).updatedAt>beforeVersion.updatedAt);
+  console.log('Partner management, sender disabled, self-protection, privilege checks and revocation passed.');
 }

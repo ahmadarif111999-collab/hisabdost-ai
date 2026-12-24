@@ -61,7 +61,7 @@ export class BillingService {
         "FIRM_MANAGER",
         "FIRM_ACCOUNTANT",
         "SUPER_ADMIN",
-      ].includes(member.role)
+      ].includes(member.role) && !member.extraAccess?.includes("FIRM_BILLING")
     )
       throw new ForbiddenException("Firm accounting access required.");
     return member;

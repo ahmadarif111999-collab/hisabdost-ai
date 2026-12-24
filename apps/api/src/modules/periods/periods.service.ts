@@ -14,7 +14,6 @@ import {
   normalBalanceLabel,
 } from '../../common/accounting-format.util';
 
-const AHMAD_EMAIL = 'ahmadarif111999@gmail.com';
 
 type FiscalCalendarDto = {
   fiscalYearStartMonth: number;
@@ -151,9 +150,9 @@ export class PeriodsService {
       autoCloseResult: ensured.autoCloseResult,
       openingRepairResult: ensured.openingRepairResult,
       permissions: {
-        canReopenPreviousPeriod: await this.isAhmad(userId),
-        canFinalClosePeriod: await this.isAhmad(userId),
-        canYearEndClose: await this.isAhmad(userId),
+        canReopenPreviousPeriod: access.firmMembership?.role === 'FIRM_PARTNER',
+        canFinalClosePeriod: access.firmMembership?.role === 'FIRM_PARTNER',
+        canYearEndClose: access.firmMembership?.role === 'FIRM_PARTNER',
       },
     };
   }
@@ -633,7 +632,7 @@ export class PeriodsService {
   }
 
   async yearEndClosePeriod(userId: string, businessId: string, periodId: string, reason?: string) {
-    await this.assertAhmad(userId);
+    await this.assertPartner(userId,businessId);
     await this.businesses.getUserAccessForBusiness(userId, businessId);
     await this.assertNoCalendarConflicts(businessId);
 
@@ -860,7 +859,7 @@ export class PeriodsService {
   }
 
   async reopenPeriod(userId: string, businessId: string, periodId: string, reason?: string) {
-    await this.assertAhmad(userId);
+    await this.assertPartner(userId,businessId);
     await this.businesses.getUserAccessForBusiness(userId, businessId);
     await this.assertNoCalendarConflicts(businessId);
 
@@ -912,7 +911,7 @@ export class PeriodsService {
   }
 
   async finalClosePeriod(userId: string, businessId: string, periodId: string, reason?: string) {
-    await this.assertAhmad(userId);
+    await this.assertPartner(userId,businessId);
     await this.businesses.getUserAccessForBusiness(userId, businessId);
     await this.assertNoCalendarConflicts(businessId);
 
@@ -1694,21 +1693,13 @@ export class PeriodsService {
     };
   }
 
-  private async isAhmad(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { email: true },
-    });
-
-    return user?.email?.toLowerCase().trim() === AHMAD_EMAIL;
+  private async canClose(userId: string, businessId:string) {
+    const member = await this.businesses.getFirmMembershipForBusiness(userId,businessId);
+    return member?.role === 'FIRM_PARTNER';
   }
 
-  private async assertAhmad(userId: string) {
-    const allowed = await this.isAhmad(userId);
-
-    if (!allowed) {
-      throw new ForbiddenException('Only Ahmad Arif can reopen, year-end close, or final-close periods.');
-    }
+  private async assertPartner(userId:string,businessId:string) {
+    if (!await this.canClose(userId,businessId)) throw new ForbiddenException('An active firm partner is required to reopen or close a period.');
   }
 
   private jsonSafe(value: any) {

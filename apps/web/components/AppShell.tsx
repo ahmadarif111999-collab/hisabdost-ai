@@ -12,7 +12,7 @@ type Business = {
   fiscalYearStartMonth?: number;
   fiscalYearStartDay?: number;
 };
-type Session = { id?:string;name?: string; memberships?: Array<{ organization?: { type?: string; name?: string } }> };
+type Session = { id?:string;name?: string; memberships?: Array<{ role?:string; organization?: { type?: string; name?: string } }> };
 type Workspace = { userId:string; businesses: Business[]; businessId: string; selectedBusiness?: Business; firmAccess: boolean };
 type Item = { label: string; href: string };
 type Group = { title: string; items: Item[] };
@@ -33,7 +33,7 @@ const clientGroups: Group[] = [
   { title: 'Documents', items: [item('Document vault', '/documents'), item('Missing documents', '/documents?missing=true')] },
   { title: 'Setup', items: [item('Accounting periods', '/periods'), item('AI approvals', '/approvals'), item('Users & access', '/accountant')] },
 ];
-const firmRoutes = new Set(['/firm', '/firm/billing', '/onboarding', '/account-library', '/cost-centre-library']);
+const firmRoutes = new Set(['/firm', '/firm/billing', '/onboarding', '/account-library', '/cost-centre-library', '/accountant']);
 const WorkspaceContext = createContext<Workspace | null>(null);
 export function useWorkspace() {
   const value = useContext(WorkspaceContext);
@@ -47,7 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) { return <>{chil
 export function ApplicationLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   // Login and the initial redirect must never inherit the authenticated chrome.
-  if (pathname === '/' || pathname === '/login' || pathname === '/recover') return <>{children}</>;
+  if (pathname === '/' || pathname === '/login' || pathname === '/recover' || pathname === '/join') return <>{children}</>;
   return <PersistentWorkspace>{children}</PersistentWorkspace>;
 }
 
@@ -183,7 +183,8 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
       </div>
     </main>
   );
-  const groups = firmMode ? firmGroups : clientGroups;
+  const managesTeam = session?.memberships?.some(m=>m.role==='FIRM_PARTNER' && m.organization?.type==='ACCOUNTANT_FIRM' && m.organization.name==='ProBiz Consultants');
+  const groups = (firmMode ? firmGroups : clientGroups).map(group=>({...group,items:group.items.filter(i=>i.href!=='/accountant'||managesTeam)}));
   const pathOf = (href: string) => href.split('?')[0];
   const direct = groups.some(group => group.items.some(link => pathname === pathOf(link.href)));
   const matches = (href: string) => pathname === pathOf(href) || (!direct && pathname.startsWith(pathOf(href) + '/'));
