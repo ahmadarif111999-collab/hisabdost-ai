@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Header, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser, RequestUser } from '../../common/auth/current-user.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
 import { AuthService } from './auth.service';
-import { RecoverDto, LoginDto, RegisterDto } from './dto/auth.dto';
+import { RecoverDto, LoginDto, RegisterDto, RecoveryRequestDto } from './dto/auth.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -18,6 +18,19 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   login(@Body() dto: LoginDto) {
     return this.auth.login(dto);
+  }
+
+  @Get('partner-mail')
+  @Header('Cache-Control', 'no-store')
+  partnerMailAvailable() {
+    return this.auth.partnerMailAvailable();
+  }
+
+  @Post('partner-mail')
+  @HttpCode(202)
+  @Header('Cache-Control', 'no-store')
+  requestPartnerMail(@Body() dto: RecoveryRequestDto) {
+    return this.auth.requestPartnerMail(dto.email);
   }
 
   @Post('recover')

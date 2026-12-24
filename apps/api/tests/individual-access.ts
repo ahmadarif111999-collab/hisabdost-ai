@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { partnerDigest } from '../src/modules/auth/partner-recovery';
+import { eligiblePartner, partnerDigest } from '../src/modules/auth/partner-recovery';
+import { partnerMailbox, sendPartnerRecovery } from '../src/modules/auth/partner-mail';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { AuthService } from '../src/modules/auth/auth.service';
@@ -65,8 +66,56 @@ export async function verifyIndividualAccess(prisma: PrismaService) {
   const pair=await Promise.allSettled([tryCode(),tryCode()]);
   assert.equal(pair.filter(p=>p.status==='fulfilled').length,1);
   await assert.rejects(tryCode(),/Invalid/);
+  await assert.rejects(auth.login({email,password:newPassword}),/Invalid/);
+  const logins = {userId:user.id,action:'PARTNER_LOGIN'};
+  assert.equal(await prisma.auditLog.count({where:logins}),0);
   assert.equal((await auth.login({email,password:password3})).firm?.role,'FIRM_PARTNER');
+  await auth.me(user.id);
+  const events = await prisma.auditLog.findMany({where:logins,select:{
+    organizationId:true, entityId:true, beforeJson:true, afterJson:true, ipAddress:true,
+  }});
+  assert.deepEqual(events,[{organizationId:firm.id, entityId:user.id, beforeJson:null, afterJson:null, ipAddress:null}]);
   assert.equal(await prisma.auditLog.count({where:{userId:user.id,action:'INDIVIDUAL_ACCOUNT_RECOVERY'}}),2);
+  assert.equal(partnerMailbox(),null);
+  const received:string[]=[];
+  const mailbox={firmId:firm.id,deliver:async (to:string, code:string)=>{
+    assert.equal(to,email);
+    received.push(code);
+  }};
+  // A firm of the same name cannot qualify via a different ID.
+  const otherFirm=await prisma.organization.create({data:{name:'ProBiz Consultants',type:'ACCOUNTANT_FIRM'}});
+  await sendPartnerRecovery(prisma,email,{...mailbox,firmId:otherFirm.id});
+  await sendPartnerRecovery(prisma,randomUUID()+'@example.invalid',mailbox);
+  for (const role of ['FIRM_STAFF','FIRM_OWNER','ADMIN','FIRM_ACCOUNTANT','FIRM_MANAGER','VIEWER'] as const) {
+    await prisma.organizationMember.update({where:{id:member.id},data:{role}});
+    await sendPartnerRecovery(prisma,email,mailbox);
+  }
+  await prisma.organizationMember.update({where:{id:member.id},data:{role:'FIRM_PARTNER',status:'inactive'}});
+  await sendPartnerRecovery(prisma,email,mailbox);
+  assert.equal(received.length,0);
+  await prisma.organizationMember.update({where:{id:member.id},data:{status:'active'}});
+  const expire=()=>prisma.partnerRecovery.update({where:{userId:user.id},data:{
+    issuedAt:new Date(Date.now()-920000),expiresAt:new Date(Date.now()-20000),
+  }});
+  await expire();
+  await sendPartnerRecovery(prisma,email,{...mailbox,deliver:async()=>{throw Error('Simulated outage')}});
+  assert((await prisma.partnerRecovery.findUniqueOrThrow({where:{userId:user.id}})).usedAt);
+  await expire();
+  await Promise.all([0,1,2].map(()=>sendPartnerRecovery(prisma,email.toUpperCase(),mailbox)));
+  assert.equal(received.length,1);
+  assert(await eligiblePartner(prisma,user.id,received[0],false,firm.id));
+  assert(!await eligiblePartner(prisma,user.id,received[0],false,otherFirm.id));
+  assert(!await eligiblePartner(prisma,user.id,received[0]));
+  await prisma.organizationMember.update({where:{id:member.id},data:{role:'FIRM_STAFF'}});
+  assert(!await eligiblePartner(prisma,user.id,received[0],false,firm.id));
+  await prisma.organizationMember.update({where:{id:member.id},data:{role:'FIRM_PARTNER'}});
+  for(let attempt=0;attempt<5;attempt++) {
+    await expire();
+    await sendPartnerRecovery(prisma,email,mailbox);
+  }
+  assert.equal(received.length,5);
+  assert.equal(await prisma.auditLog.count({where:{userId:user.id,action:'PARTNER_MAIL_REQUEST'}}),6);
+  console.log('Partner-only mail, firm pin, concurrency, delivery failure, limits and revocation passed.');
   console.log('Private operator code, revoked account, expiry, concurrency and replay passed.');
   console.log('Individual login, revoked membership and single-use recovery passed.');
 }

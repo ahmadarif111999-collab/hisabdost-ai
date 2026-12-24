@@ -3,6 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { matchingIdentities } from './identity';
+import { waitUntil } from '@vercel/functions';
+import { partnerMailbox, sendPartnerRecovery } from './partner-mail';
 import { eligiblePartner, consumePartner } from './partner-recovery';
 import { validRecoveryCode } from './recovery';
 import { RecoverDto, LoginDto, RegisterDto } from './dto/auth.dto';
@@ -60,7 +62,32 @@ export class AuthService {
     if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
-    return this.authPayload(user.id, user.passwordHash);
+    const session = await this.authPayload(user.id, user.passwordHash);
+    if (session.firm?.role === 'FIRM_PARTNER') {
+      // Record credential acceptance separately from recovery or resuming a session.
+      // Never include the request, response, email, IP or a bearer credential.
+      await this.prisma.auditLog.create({data: {
+        organizationId: session.firm.id, userId: user.id, action: 'PARTNER_LOGIN',
+        entityType: 'User', entityId: user.id,
+      }});
+    }
+    return session;
+  }
+
+  partnerMailAvailable() {
+    return {enabled: Boolean(partnerMailbox())};
+  }
+
+  requestPartnerMail(email: string) {
+    const mailbox = partnerMailbox();
+    if (mailbox) {
+      // Return before resolving the identity. Same response and timing for
+      // unknown, non-partner, throttled and eligible addresses.
+      waitUntil(sendPartnerRecovery(this.prisma,email,mailbox).catch(() => {
+        console.warn('Partner recovery could not be processed.');
+      }));
+    }
+    return {enabled: Boolean(mailbox)};
   }
 
   async recover(dto: RecoverDto) {
@@ -71,15 +98,17 @@ export class AuthService {
     const invalid = () => new UnauthorizedException('Invalid or expired recovery code.');
     if (!user || duplicate) throw invalid();
     const code = dto.code.trim();
-    const operator = code.startsWith('HD1-');
-    if (operator ? !(await eligiblePartner(this.prisma,user.id,code)) : !validRecoveryCode(user,code)) throw invalid();
+    const mailed = code.startsWith('HDM-');
+    const stored = mailed || code.startsWith('HD1-');
+    const firmId = mailed ? partnerMailbox()?.firmId : undefined;
+    if (stored ? !(await eligiblePartner(this.prisma,user.id,code,false,firmId)) : !validRecoveryCode(user,code)) throw invalid();
     if (await bcrypt.compare(dto.password, user.passwordHash)) {
       throw new BadRequestException('Choose a different password.');
     }
     const passwordHash = await bcrypt.hash(dto.password, 12);
     // Compare the original hash in the update so simultaneous requests cannot both succeed.
     await this.prisma.$transaction(async tx => {
-      if (operator ? !(await consumePartner(tx,user.id,code)) : !validRecoveryCode(user,code)) throw invalid();
+      if (stored ? !(await consumePartner(tx,user.id,code,firmId)) : !validRecoveryCode(user,code)) throw invalid();
       const result = await tx.user.updateMany({
         where: {id:user.id, email:user.email, passwordHash:user.passwordHash}, data: {passwordHash},
       });
