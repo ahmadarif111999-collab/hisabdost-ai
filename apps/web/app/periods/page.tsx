@@ -460,7 +460,7 @@ export default function PeriodsPage() {
                   </p>
 
                   <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200" tabIndex={0} role="region" aria-label="Period dates and actions">
-                    <table className="w-full text-left text-sm">
+                    <table className="w-full min-w-[38rem] text-left text-sm">
                       <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                         <tr>
                           <th className="px-4 py-3">Period</th>

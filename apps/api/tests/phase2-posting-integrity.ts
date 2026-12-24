@@ -1,4 +1,5 @@
 import { verifyAssistant } from './phase2-workspace';
+import { formatPakistanDate } from '../src/common/accounting-format.util';
 import {ManagementReports} from '../src/modules/accounting/management-reports';
 import {ReportApprovalService} from '../src/modules/accounting/report-approval.service';
 import {ageBucket} from '../src/modules/accounting/party-subledgers.service';
@@ -141,6 +142,9 @@ async function main() {
     const previousMonth = now.getUTCMonth() === 0 ? 12 : now.getUTCMonth();
     const corrected = await fiscal.updateFiscalCalendar(user.id, fiscalBusiness.id, { fiscalYearStartMonth: previousMonth, fiscalYearStartDay: 1 });
     assert.equal(corrected.currentPeriod.id, original.id);
+    const storedEnd = (await prisma.accountingPeriod.findUniqueOrThrow({where:{id:original.id}})).endDate;
+    assert.equal(storedEnd.getUTCHours(), 23);
+    assert.equal(corrected.currentPeriod.endDateDisplay, formatPakistanDate(storedEnd.toISOString().slice(0,10)));
     assert.equal(await prisma.accountingPeriod.count({ where: { businessId: fiscalBusiness.id } }), 1);
     assert.equal((await prisma.journalEntry.findUniqueOrThrow({ where: { id: linked.id } })).accountingPeriodId, original.id);
     const historical = await fiscal.createHistoricalPeriod(user.id, fiscalBusiness.id, now.getUTCFullYear() - 3);
