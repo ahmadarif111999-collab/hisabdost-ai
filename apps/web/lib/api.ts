@@ -10,6 +10,22 @@ const API_URL = (
 
 export const isProductionApi = API_URL === 'https://hisabdost-api.vercel.app';
 
+// Keep the destination with the session, including across tabs and reloads.
+// Never retry a failed login against the other service.
+const demoApi = 'https://hisabdost-client-lab.vercel.app';
+const demoPrefix = 'client-demo:';
+export function isClientDemo(token: string | null) {
+  return Boolean(token?.startsWith(demoPrefix));
+}
+export async function login<T extends { token: string }>(email: string, password: string) {
+  const address = email.trim().toLowerCase();
+  const demo = isProductionApi && /^client[1-5]@demo\.hisabdost\.invalid$/.test(address);
+  const result = await request<T>('/auth/login', {
+    method: 'POST', skipAuth: true, body: JSON.stringify({ email: address, password }),
+  }, demo);
+  return demo && result?.token ? { ...result, token: demoPrefix + result.token } : result;
+}
+
 const TOKEN_KEY = 'pakbooks_token';
 const BUSINESS_KEY = 'pakbooks_business_id';
 
@@ -92,6 +108,10 @@ export async function api<T>(
   path: string,
   options: ApiOptions = {},
 ): Promise<T> {
+  return request<T>(path, options, false);
+}
+
+async function request<T>(path: string, options: ApiOptions, demoLogin: boolean): Promise<T> {
   const {
     skipAuth,
     binary,
@@ -100,14 +120,17 @@ export async function api<T>(
   } = options;
 
   const token = getToken();
+  const demo = demoLogin || (!skipAuth && isClientDemo(token));
+  const bearer = demo ? token?.slice(demoPrefix.length) : token;
 
   let response: Response;
 
   try {
     response = await fetch(
-      `${API_URL}${path}`,
+      `${demo ? demoApi : API_URL}${path}`,
       {
         ...fetchOptions,
+        ...(demo ? {redirect: 'error' as const, credentials: 'omit' as const} : {}),
         cache:
           fetchOptions.cache ||
           'no-store',
@@ -119,9 +142,9 @@ export async function api<T>(
                 'Content-Type':
                   'application/json',
               }),
-          ...(!skipAuth && token
+          ...(!skipAuth && bearer
             ? {
-                Authorization: `Bearer ${token}`,
+                Authorization: `Bearer ${bearer}`,
               }
             : {}),
           ...(headers || {}),

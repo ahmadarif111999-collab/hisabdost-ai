@@ -53,6 +53,9 @@ export class AuthService {
 
   async login(dto: LoginDto) {
     const email = normalizeEmail(dto.email);
+    if (process.env.CLIENT_DEMO_ONLY === '1' && !/^client[1-5]@demo\.hisabdost\.invalid$/.test(email)) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
 
     const [user, duplicate] = await matchingIdentities(this.prisma, email);
     if (!user || duplicate) {
@@ -167,6 +170,16 @@ export class AuthService {
     });
 
     if (!user || user.passwordHash !== verifiedHash) throw new UnauthorizedException();
+
+    if (process.env.CLIENT_DEMO_ONLY === '1') {
+      const clients = await this.prisma.businessMember.findMany({
+        where: {userId, status: 'active'}, select: {role: true, extraAccess: true}, take: 2,
+      });
+      if (user.memberships.length || clients.length !== 1 || clients[0].extraAccess.length ||
+          !/^CLIENT_(OWNER|MANAGER|STAFF|VIEWER)$/.test(clients[0].role)) {
+        throw new UnauthorizedException('Invalid email or password');
+      }
+    }
 
     if (!user.memberships.length && (await this.prisma.organizationMember.findFirst({where:{userId,status:'revoked'}}) ||
         await this.prisma.businessMember.findFirst({where:{userId,status:'revoked'}})) &&

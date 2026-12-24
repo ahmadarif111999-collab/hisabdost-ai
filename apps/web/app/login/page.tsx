@@ -4,7 +4,7 @@ import { PartnerEntry, partnerLogin } from '@/components/PartnerEntry';
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { api, getToken, setToken } from '@/lib/api';
+import { getToken, isClientDemo, login, setToken } from '@/lib/api';
 
 type AuthResponse = {
   token: string;
@@ -34,7 +34,7 @@ function LoginForm() {
     const token = getToken();
 
     if (token) {
-      router.replace('/firm');
+      router.replace(isClientDemo(token) ? '/dashboard' : '/firm');
       return;
     }
 
@@ -50,14 +50,7 @@ function LoginForm() {
     setError('');
 
     try {
-      const res = await api<AuthResponse>('/auth/login', {
-        method: 'POST',
-        skipAuth: true,
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          password,
-        }),
-      });
+      const res = await login<AuthResponse>(email, password);
 
       if (!res?.token || !res.user?.id) throw new Error('Could not verify your session. Please try again.');
       setToken(res.token);
@@ -120,7 +113,7 @@ function LoginForm() {
         <section className="rounded-[2rem] bg-white p-6 shadow-2xl md:p-8">
           <div className="mb-6">
             <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
-              Partner login
+              Partner and client login
             </p>
             <h2 className="mt-2 text-2xl font-bold text-slate-900">HisabDost AI</h2>
             <p className="mt-2 text-sm text-slate-500">

@@ -4,7 +4,7 @@ import {Commands} from './Commands';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, clearBusinessId, clearToken, getBusinessId, getToken, setBusinessId } from '@/lib/api';
+import { api, clearBusinessId, clearToken, getBusinessId, getToken, isClientDemo, setBusinessId } from '@/lib/api';
 
 type Business = {
   id: string;
@@ -197,6 +197,11 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
     <WorkspaceContext.Provider value={{ userId:session?.id||'', businesses, businessId: selected, selectedBusiness, firmAccess }}>
       <div className="hd-workspace min-h-screen text-slate-900">
         <header className="sticky top-0 z-40 border-b border-slate-200 bg-white shadow-sm">
+          {isClientDemo(getToken()) && (
+            <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-semibold text-amber-950">
+              Client demo · Changes are shared with other testers. Use dummy data only.
+            </div>
+          )}
           <div className="hd-command flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 text-white lg:px-7">
             <Link href={firmAccess ? '/firm' : '/dashboard'} className="flex shrink-0 items-center gap-2" aria-label="HisabDost home">
               <span className="grid h-8 w-8 place-items-center rounded-md bg-emerald-200 text-lg font-bold text-[#162c38]">H</span>
