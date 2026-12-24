@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { ClientRequired } from '@/components/ClientRequired';
 import { Button, Card, Input } from '@/components/Card';
+import { readPermission } from '@/components/VoucherOptions';
 import { api } from '@/lib/api';
 
 type Invoice = { id:string; invoiceNumber:string; invoiceDate:string; dueDate:string|null; totalAmount:string; customer?:{name:string}|null };
@@ -14,8 +15,22 @@ export default function InvoicesPage(){const {businessId}=useWorkspace();return 
 function Register({businessId}:{businessId:string}){
   const {selectedBusiness}=useWorkspace();
   const [rows,setRows]=useState<Invoice[]>([]),[query,setQuery]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(true),[reload,setReload]=useState(0),[canPost,setCanPost]=useState(false);
-  useEffect(()=>{let live=true;setLoading(true);setError('');setRows([]);setCanPost(false);
-    Promise.all([api<Invoice[]>(`/invoices/businesses/${encodeURIComponent(businessId)}`),api<{canPost:boolean}>(`/accounting/businesses/${encodeURIComponent(businessId)}/journal-options`)]).then(([data,options])=>{if(live){setRows(data);setCanPost(options.canPost)}}).catch(e=>{if(live)setError(e instanceof Error?e.message:'Unable to load sales invoices.');}).finally(()=>{if(live)setLoading(false)});return()=>{live=false};},[businessId,reload]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const {signal} = controller;
+    const id = encodeURIComponent(businessId);
+    setRows([]); setError(''); setLoading(true); setCanPost(false);
+    api<Invoice[]>('/invoices/businesses/'+id, {signal}).then(data => {
+      if (!Array.isArray(data)) throw new Error();
+      if (!signal.aborted) setRows(data);
+    }).catch(() => {
+      if (!signal.aborted) setError('Unable to load sales invoices. Use Refresh to retry.');
+    }).finally(() => { if (!signal.aborted) setLoading(false); });
+    api<{businessId:string;canPost:boolean}>('/accounting/businesses/'+id+'/journal-options?scope=permission',{signal})
+      .then(data => { if (!signal.aborted) setCanPost(readPermission(data,businessId)); })
+      .catch(() => { if (!signal.aborted) setError(old => old || 'Posting permission unavailable. Use Refresh to retry.'); });
+    return () => controller.abort();
+  }, [businessId,reload]);
   const filtered=rows.filter(r=>`${r.invoiceNumber} ${r.customer?.name||''}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <div className="space-y-4"><Card><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Sales / Commercial documents</p><h1 className="mt-1 text-2xl font-bold">Sales invoices</h1><p className="mt-1 text-sm text-slate-600">{selectedBusiness?.name} · Customer invoices and posted accounting documents</p></div><div className="flex flex-wrap gap-2">{canPost&&<Link className="rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white" href="/invoices/new">+ New sales invoice</Link>}<Link className={linkClass} href="/customers/subledger">Receivables &amp; settlements</Link><Button onClick={()=>setReload(n=>n+1)} disabled={loading}>Refresh</Button></div></div></Card>
     {error&&<Card className="border-red-200 text-red-800">{error}</Card>}

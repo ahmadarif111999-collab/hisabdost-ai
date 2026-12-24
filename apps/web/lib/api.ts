@@ -28,6 +28,7 @@ export function setToken(token: string) {
     return;
   }
 
+  if (getToken() !== token) localStorage.removeItem(BUSINESS_KEY);
   localStorage.setItem(TOKEN_KEY, token);
 
   window.dispatchEvent(
@@ -129,7 +130,14 @@ export async function api<T>(
     );
   }
 
-  if (response.status === 401) {
+  if (!skipAuth && token !== getToken()) throw new Error('Your sign-in changed. Open the page again.');
+  if (fetchOptions.signal?.aborted) throw new Error('Request cancelled.');
+  // A refused sign-in has no authenticated session to expire. Ignore stale 401s
+  // from requests started under an older session.
+  if (response.status === 401 && skipAuth && path === '/auth/login') {
+    throw new Error('Invalid email or password. Check your details and try again.');
+  }
+  if (response.status === 401 && !skipAuth && token && token === getToken()) {
     clearToken();
 
     if (
@@ -178,7 +186,9 @@ export async function api<T>(
     return null as T;
   }
 
-  return JSON.parse(text) as T;
+  if (!skipAuth && token !== getToken()) throw new Error('Your sign-in changed. Open the page again.');
+  try { return JSON.parse(text) as T; }
+  catch { throw new Error('The server returned an unreadable response.'); }
 }
 
 export function money(value?: number) {
@@ -246,7 +256,9 @@ export async function postAccounting<T>(
 ): Promise<T> {
   const serialized = JSON.stringify(payload);
   // No raw transaction data or token is stored in sessionStorage.
-  const bytes = new TextEncoder().encode(JSON.stringify([getToken(), path, serialized]));
+  const session = getToken();
+  const company = getBusinessId();
+  const bytes = new TextEncoder().encode(JSON.stringify([session, path, serialized]));
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   const fingerprint = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
   const storageKey = 'hisabdost-posting:' + fingerprint;
@@ -258,6 +270,9 @@ export async function postAccounting<T>(
   if (!operationId) {
     pendingPostingKeys.set(storageKey, key);
     try { sessionStorage.setItem(storageKey, key); } catch { /* storage disabled */ }
+  }
+  if (!session || session !== getToken() || company !== getBusinessId()) {
+    throw new Error('Sign-in or company changed before submission.');
   }
   const result = await api<T>(path, {
     method: 'POST',

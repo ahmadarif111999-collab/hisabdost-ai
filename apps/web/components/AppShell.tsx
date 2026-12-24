@@ -25,8 +25,8 @@ const firmGroups: Group[] = [
 const clientGroups: Group[] = [
   { title: 'Overview', items: [item('Client dashboard', '/dashboard')] },
   { title: 'Accounting', items: [item('Transaction centre', '/transactions'), item('New journal voucher', '/journal-voucher'), item('Journals', '/journals'), item('Chart of accounts', '/accounts'), item('Cost centres', '/cost-centres'), item('General ledgers', '/ledgers')] },
-  { title: 'Sales', items: [item('Customers', '/customers'), item('Invoices', '/invoices')] },
-  { title: 'Purchasing', items: [item('Vendors', '/vendors'), item('Purchase register', '/purchases'), item('Expense register', '/expenses')] },
+  { title: 'Sales', items: [item('Customers', '/customers'), item('New sales invoice', '/invoices/new'), item('Paid sale', '/transactions/paid-sale'), item('Invoices', '/invoices')] },
+  { title: 'Purchasing', items: [item('Vendors', '/vendors'), item('New supplier invoice', '/purchases/new'), item('New expense voucher', '/expenses/new'), item('Purchase register', '/purchases'), item('Expense register', '/expenses')] },
   { title: 'Treasury', items: [item('Cash & bank', '/cash-bank'), item('Treasury vouchers', '/treasury-voucher')] },
   { title: 'Reports', items: [item('Financial statements', '/financial-statements'), item('Report builder', '/reports'), item('Report requests', '/report-requests'), item('Export history', '/export-history'), item('Compliance', '/compliance')] },
   { title: 'Documents', items: [item('Document vault', '/documents'), item('Missing documents', '/documents?missing=true')] },
@@ -85,8 +85,10 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
       if (!initial) { const id = getBusinessId(); setPending(Boolean(id && !listRef.current.some(b => b.id === id))); }
       setError('');
       try {
-        const list = await api<Business[]>('/businesses');
-        const identity = initial ? await api<Session>('/auth/me') : null;
+        const [list, identity] = await Promise.all([
+          api<Business[]>('/businesses'),
+          initial ? api<Session>('/auth/me') : null,
+        ]);
         if (!currentSession() || request !== version.current) return;
         listRef.current = list;
         setBusinesses(list);
@@ -181,7 +183,8 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
   );
   const groups = firmMode ? firmGroups : clientGroups;
   const pathOf = (href: string) => href.split('?')[0];
-  const matches = (href: string) => pathname === pathOf(href) || pathname.startsWith(pathOf(href) + '/');
+  const direct = groups.some(group => group.items.some(link => pathname === pathOf(link.href)));
+  const matches = (href: string) => pathname === pathOf(href) || (!direct && pathname.startsWith(pathOf(href) + '/'));
   const currentItem = groups.flatMap(g => g.items).find(i => matches(i.href));
   const fiscalMonth = selectedBusiness?.fiscalYearStartMonth;
   const fiscalDay = selectedBusiness?.fiscalYearStartDay;

@@ -452,6 +452,27 @@ export class BusinessesService {
     return access.business;
   }
 
+  // Picker and permission reads need no chart, contacts or list of other members.
+  async getVoucherAccess(userId: string, businessId: string) {
+    const [business, membership] = await Promise.all([
+      this.prisma.business.findFirst({
+        where: { id: businessId, status: 'active' },
+        select: {
+          organizationId: true, baseCurrency: true, isSalesTaxRegistered: true,
+          members: { where: { userId, status: 'active' }, select: { role: true } },
+        },
+      }),
+      this.prisma.organizationMember.findFirst({
+        where: { userId, status: 'active', organization: { name: PROBIZ_FIRM.name, type: PROBIZ_FIRM.type } },
+        orderBy: { createdAt: 'asc' }, select: { organizationId: true, role: true },
+      }),
+    ]);
+    const firmMembership = membership?.organizationId === business?.organizationId ? membership : null;
+    const clientMembership = business?.members[0] ?? null;
+    if (!business || (!firmMembership && !clientMembership)) throw new ForbiddenException('Business not accessible');
+    return { business, firmMembership, clientMembership };
+  }
+
   async getUserAccessForBusiness(userId: string, businessId: string) {
     const business = await this.prisma.business.findFirst({
       where: {

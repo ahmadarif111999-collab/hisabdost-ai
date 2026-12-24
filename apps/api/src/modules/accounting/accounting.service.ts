@@ -78,7 +78,9 @@ export class AccountingService {
   }
 
   async createSale(userId: string, businessId: string, dto: CreateSaleDto) {
-    await this.businesses.getAccessibleBusiness(userId, businessId);
+    const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
+    const permission = this.journalAccess(access);
+    if (!permission.canPost) throw new ForbiddenException('Accounting access is required to post.');
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
     positiveAmount(dto.amount);
@@ -98,6 +100,9 @@ export class AccountingService {
           throw new BadRequestException('Default accounts missing');
         }
 
+        if (!permission.canPostReviewAccounts && (debitAccount.requiresReview || salesAccount.requiresReview)) {
+          throw new ForbiddenException('Only firm accountants can post review accounts.');
+        }
         if (salesAccount.type !== 'INCOME') {
           throw new BadRequestException('Sale account must be an income account');
         }
@@ -373,7 +378,9 @@ export class AccountingService {
   }
 
   async receivePayment(userId: string, businessId: string, dto: CreatePaymentDto) {
-    await this.businesses.getAccessibleBusiness(userId, businessId);
+    const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
+    const permission = this.journalAccess(access);
+    if (!permission.canPost) throw new ForbiddenException('Accounting access is required to post.');
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
     positiveAmount(dto.amount);
@@ -389,6 +396,9 @@ export class AccountingService {
           throw new BadRequestException('Default accounts missing');
         }
 
+        if (!permission.canPostReviewAccounts && (debitAccount.requiresReview || receivableAccount.requiresReview)) {
+          throw new ForbiddenException('Only firm accountants can post review accounts.');
+        }
         if (dto.partyId && !(await tx.customer.findFirst({ where: { id: dto.partyId, businessId } }))) {
           throw new BadRequestException('Selected customer does not belong to this client.');
         }
@@ -462,7 +472,9 @@ export class AccountingService {
   }
 
   async paySupplier(userId: string, businessId: string, dto: CreatePaymentDto) {
-    await this.businesses.getAccessibleBusiness(userId, businessId);
+    const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
+    const permission = this.journalAccess(access);
+    if (!permission.canPost) throw new ForbiddenException('Accounting access is required to post.');
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
     positiveAmount(dto.amount);
@@ -478,6 +490,9 @@ export class AccountingService {
           throw new BadRequestException('Default accounts missing');
         }
 
+        if (!permission.canPostReviewAccounts && (creditAccount.requiresReview || payableAccount.requiresReview)) {
+          throw new ForbiddenException('Only firm accountants can post review accounts.');
+        }
         if (dto.partyId && !(await tx.vendor.findFirst({ where: { id: dto.partyId, businessId } }))) {
           throw new BadRequestException('Selected vendor does not belong to this client.');
         }
@@ -550,15 +565,15 @@ export class AccountingService {
     );
   }
 
-  private journalAccess(access: Awaited<ReturnType<BusinessesService['getUserAccessForBusiness']>>) {
+  private journalAccess(access: Pick<Awaited<ReturnType<BusinessesService['getVoucherAccess']>>, 'firmMembership' | 'clientMembership'>) {
     const firm = Boolean(access.firmMembership && ['OWNER','ADMIN','ACCOUNTANT','FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','FIRM_ACCOUNTANT','SUPER_ADMIN'].includes(access.firmMembership.role));
     const client = Boolean(access.clientMembership && ['CLIENT_OWNER','CLIENT_MANAGER'].includes(access.clientMembership.role));
     return { canPost: firm || client, canPostReviewAccounts: firm };
   }
 
   // Same control-account hierarchy convention as the existing party subledger.
-  private journalControlKind(accounts: Array<{id:string;code:string;type:string;parentAccountId:string|null}>, id: string) {
-    const byId = new Map(accounts.map(a => [a.id, a]));
+  private journalControlKind(accounts: Array<{id:string;code:string;type:string;parentAccountId:string|null}>, id: string,
+    byId = new Map(accounts.map(a => [a.id, a]))) {
     const initial = byId.get(id);
     const seen = new Set<string>();
     let current = initial;
@@ -571,16 +586,33 @@ export class AccountingService {
     return null;
   }
 
-  async journalOptions(userId: string, businessId: string) {
-    const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
+  async journalPermission(userId: string, businessId: string) {
+    const access = await this.businesses.getVoucherAccess(userId, businessId);
+    return {businessId, canPost: this.journalAccess(access).canPost};
+  }
+
+  async journalOptions(userId: string, businessId: string, invoice = false) {
+    const access = await this.businesses.getVoucherAccess(userId, businessId);
     const permission = this.journalAccess(access);
+    const meta = {businessId, currency: access.business.baseCurrency, ...permission};
+    if (invoice && !permission.canPost) {
+      return {...meta, invoiceOptions: true, customers: [], vendors: [], costCentres: [], accounts: []};
+    }
     const [accounts, customers, vendors, costCentres] = await Promise.all([
-      this.prisma.account.findMany({ where: { businessId }, orderBy: { code: 'asc' }, select: {id:true,code:true,name:true,type:true,parentAccountId:true,isActive:true,requiresReview:true} }),
-      this.prisma.customer.findMany({where:{businessId,isActive:true},orderBy:{name:'asc'},select:{id:true,name:true,code:true}}),
-      this.prisma.vendor.findMany({where:{businessId,isActive:true},orderBy:{name:'asc'},select:{id:true,name:true,code:true}}),
+      this.prisma.account.findMany({ where: { businessId }, orderBy: { code: 'asc' },
+        select: {id:true,code:true,name:true,type:true,parentAccountId:true,isActive:true,requiresReview:true} }),
+      this.prisma.customer.findMany({where:{businessId,isActive:true},orderBy:{name:'asc'},
+        select:{id:true,name:true,code:true,...(invoice ? {defaultAccountId:true,paymentTermsDays:true} : {})}}),
+      invoice ? [] : this.prisma.vendor.findMany({where:{businessId,isActive:true},orderBy:{name:'asc'},select:{id:true,name:true,code:true}}),
       this.prisma.costCentre.findMany({where:{businessId,isActive:true},orderBy:{code:'asc'},select:{id:true,name:true,code:true}}),
     ]);
-    return { businessId, currency:access.business.baseCurrency, ...permission, accounts:accounts.filter(a=>a.isActive).map(a=>({...a,partyKind:this.journalControlKind(accounts,a.id),treasuryKind:treasuryKind(accounts,a.id)})), customers,vendors,costCentres };
+    const byId = new Map(accounts.map(a => [a.id, a]));
+    const choices = accounts.filter(a => a.isActive).map(a => ({
+      ...a, partyKind: this.journalControlKind(accounts, a.id, byId),
+      treasuryKind: invoice ? null : treasuryKind(accounts, a.id, byId),
+    }));
+    return {...meta, ...(invoice ? {invoiceOptions: true} : {}), customers, vendors, costCentres,
+      accounts: invoice ? choices.filter(a => a.type === 'INCOME' || a.partyKind === 'customer') : choices};
   }
 
   async createTreasuryVoucher(userId: string, businessId: string, dto: TreasuryVoucherDto) {

@@ -7,7 +7,7 @@ import { ReferenceNumbersService } from '../reference-numbers/reference-numbers.
 import { executePosting, newPostingReference } from '../../common/accounting-posting.util';
 import { lockDimensions, validateJournalDimensions } from '../../common/accounting-dimensions.util';
 import { lockPartyMaster } from '../../common/party-master.util';
-import { accountChain, commercialReferenceKey, purchaseCostAccount, purchasePaymentAccount } from '../../common/commercial-purchase.util';
+import { accountChain, purchaseOptions, commercialReferenceKey, purchaseCostAccount, purchasePaymentAccount } from '../../common/commercial-purchase.util';
 import { invoiceAmounts } from '../invoices/invoice-amounts.util';
 import { CommercialPurchaseDto } from './dto/commercial-purchase.dto';
 
@@ -17,7 +17,7 @@ function dateOnly(value: string) {
   return date;
 }
 const firmRoles = ['OWNER','ADMIN','ACCOUNTANT','FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','FIRM_ACCOUNTANT','SUPER_ADMIN'];
-function permissions(access: Awaited<ReturnType<BusinessesService['getUserAccessForBusiness']>>) {
+function permissions(access: Pick<Awaited<ReturnType<BusinessesService['getVoucherAccess']>>, 'firmMembership' | 'clientMembership'>) {
   const firm = !!access.firmMembership && firmRoles.includes(access.firmMembership.role);
   return { firm, canPost: firm || !!access.clientMembership && ['CLIENT_OWNER','CLIENT_MANAGER'].includes(access.clientMembership.role) };
 }
@@ -27,20 +27,29 @@ export class CommercialPurchasesService {
   constructor(private readonly prisma: PrismaService, private readonly businesses: BusinessesService,
     private readonly periods: PeriodsService, private readonly references: ReferenceNumbersService) {}
 
+  async postingPermission(userId: string, businessId: string) {
+    const access = await this.businesses.getVoucherAccess(userId, businessId);
+    return {businessId, canPost: permissions(access).canPost};
+  }
+
   async options(userId: string, businessId: string) {
-    const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
+    const access = await this.businesses.getVoucherAccess(userId, businessId);
     const { firm, canPost } = permissions(access);
-    const accounts = await this.prisma.account.findMany({where:{businessId}, orderBy:{code:'asc'}});
-    const vendors = await this.prisma.vendor.findMany({where:{businessId,isActive:true}, orderBy:{name:'asc'}, select:{id:true,name:true,code:true,defaultAccountId:true,paymentTermsDays:true}});
-    const costCentres = await this.prisma.costCentre.findMany({where:{businessId,isActive:true},orderBy:{code:'asc'},select:{id:true,code:true,name:true}});
-    const documents = canPost ? await this.prisma.document.findMany({where:{businessId,linkedEntityId:null,OR:[{fileType:null},{fileType:{not:'application/x-hisabdost-manual-resolution'}}]},orderBy:{createdAt:'desc'},take:100,select:{id:true,originalFilename:true,createdAt:true}}) : [];
-    const allowed = (check: ()=>unknown) => {try {check();return true;}catch{return false;}};
-    return {businessId, currency:access.business.baseCurrency, canPost, firm, taxRegistered:access.business.isSalesTaxRegistered,
-      vendors,costCentres,documents,accounts:accounts.filter(a=>a.isActive).map(a=>({id:a.id,name:a.name,code:a.code,type:a.type,requiresReview:a.requiresReview,isActive:a.isActive,
-        purchase:allowed(()=>purchaseCostAccount(accounts,a.id,'purchase',firm)),
-        expense:allowed(()=>purchaseCostAccount(accounts,a.id,'expense',firm)),
-        payable:allowed(()=>purchasePaymentAccount(accounts,a.id,'payable',firm)),
-        paid:allowed(()=>purchasePaymentAccount(accounts,a.id,'paid',firm))}))};
+    const meta = {businessId, currency: access.business.baseCurrency, canPost, firm,
+      taxRegistered: access.business.isSalesTaxRegistered};
+    if (!canPost) return {...meta, accounts: [], vendors: [], costCentres: [], documents: []};
+    const [accounts, vendors, costCentres, documents] = await Promise.all([
+      this.prisma.account.findMany({where: {businessId}, orderBy: {code: 'asc'},
+        select: {id:true, code:true, name:true, type:true, parentAccountId:true, isActive:true, requiresReview:true}}),
+      this.prisma.vendor.findMany({where:{businessId,isActive:true}, orderBy:{name:'asc'},
+        select:{id:true,name:true,code:true,defaultAccountId:true,paymentTermsDays:true}}),
+      this.prisma.costCentre.findMany({where:{businessId,isActive:true},orderBy:{code:'asc'},
+        select:{id:true,code:true,name:true}}),
+      this.prisma.document.findMany({where:{businessId,linkedEntityId:null,
+        OR:[{fileType:null},{fileType:{not:'application/x-hisabdost-manual-resolution'}}]},
+        orderBy:{createdAt:'desc'},take:100,select:{id:true,originalFilename:true,createdAt:true}}),
+    ]);
+    return {...meta, vendors, costCentres, documents, accounts: purchaseOptions(accounts, firm)};
   }
 
   async create(userId: string, businessId: string, dto: CommercialPurchaseDto) {

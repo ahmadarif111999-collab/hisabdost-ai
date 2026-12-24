@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser, RequestUser } from '../../common/auth/current-user.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
 import { CommercialPurchasesService } from './commercial-purchases.service';
@@ -9,7 +9,8 @@ import { CommercialPurchaseDto } from './dto/commercial-purchase.dto';
 export class CommercialPurchasesController {
   constructor(private readonly service: CommercialPurchasesService) {}
   @Get('options')
-  options(@CurrentUser() user: RequestUser,@Param('businessId') businessId:string) {
+  options(@CurrentUser() user: RequestUser,@Param('businessId') businessId:string, @Query('scope') scope?: string) {
+    if (scope === 'permission') return this.service.postingPermission(user.sub, businessId);
     return this.service.options(user.sub,businessId);
   }
   @Get('recent/:kind')
