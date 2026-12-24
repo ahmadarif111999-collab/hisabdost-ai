@@ -1,3 +1,4 @@
+import { verifyDirectoryNavigation } from './directory-navigation';
 import { verifyAssistant } from './phase2-workspace';
 import { formatPakistanDate } from '../src/common/accounting-format.util';
 import {ManagementReports} from '../src/modules/accounting/management-reports';
@@ -874,6 +875,7 @@ async function main() {
     console.log('15 and 16 signed expense refunds, opening position, reconciliation, comparative dates and review boundaries passed.');
     console.log('15 and 16 boundary dates, balances, reporting isolation, spreadsheet file and reference checks passed.');
     verifyAssistant();
+    verifyDirectoryNavigation();
     await verifyIndividualAccess(prisma);
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }

@@ -135,6 +135,10 @@ function Chat({ id }: { id: string }) {
               {selectedBusiness?.name} · {source}
             </p>
             <h1 className="text-2xl font-bold">AI Assistant</h1>
+            <button type="button" className="mt-2 text-sm font-semibold text-emerald-800 underline"
+              onClick={() => window.dispatchEvent(new Event("hisabdost-guide"))}>
+              Ask where to find a page
+            </button>
           </div>
           <Link className="text-sm underline" href="/transactions">
             Transaction centre

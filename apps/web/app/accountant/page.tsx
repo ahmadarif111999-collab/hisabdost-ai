@@ -41,6 +41,11 @@ type Action = {
 };
 const link = "font-semibold text-emerald-800 underline";
 const label = "grid min-w-0 gap-1 text-sm font-medium text-slate-700";
+const staffPresets = [
+  { title: "Sales coordinator", grant: "CUSTOMER_EDIT" },
+  { title: "Purchasing assistant", grant: "VENDOR_EDIT" },
+  { title: "Operations coordinator", grant: "CENTRE_EDIT" },
+];
 
 export default function TeamPage() {
   const { userId, businessId } = useWorkspace();
@@ -49,6 +54,7 @@ export default function TeamPage() {
   const [company, setCompany] = useState(businessId),
     [role, setRole] = useState("FIRM_STAFF");
   const [extras, setExtras] = useState<string[]>([]),
+    [designation, setDesignation] = useState(""),
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
   const [busy, setBusy] = useState(false),
@@ -78,6 +84,7 @@ export default function TeamPage() {
   function choose(id: string) {
     setRole(id);
     setExtras([]);
+    setDesignation("");
   }
   function clear() {
     setAction(undefined);
@@ -239,7 +246,10 @@ export default function TeamPage() {
                     <Select
                       required
                       value={company}
-                      onChange={(e) => setCompany(e.target.value)}
+                      onChange={(e) => {
+                        setCompany(e.target.value);
+                        choose("CLIENT_STAFF");
+                      }}
                     >
                       <option value="">Choose a company</option>
                       {team.companies.map((c) => (
@@ -268,11 +278,39 @@ export default function TeamPage() {
                       ))}
                   </Select>
                 </label>
+                {role === "CLIENT_STAFF" && selected.extras.includes("CUSTOMER_EDIT") && (
+                  <div className="space-y-2 rounded-lg border border-slate-200 p-3 text-sm">
+                    <h3 className="font-semibold">Start with a designation</h3>
+                    <p className="text-slate-600">
+                      Choose a preset to replace your selections, then adjust the permissions below.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {staffPresets.filter((p) => selected.extras.includes(p.grant)).map((p) => (
+                        <button
+                          key={p.grant}
+                          type="button"
+                          className="rounded-md border px-2 py-1.5 text-emerald-900 aria-pressed:bg-emerald-100"
+                          aria-pressed={designation === p.title && extras.length === 1 && extras[0] === p.grant}
+                          onClick={() => {
+                            setDesignation(p.title);
+                            setExtras([p.grant]);
+                          }}
+                        >
+                          {p.title}
+                        </button>
+                      ))}
+                      <button type="button" className={link} onClick={() => choose(role)}>
+                        Reset to role defaults
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <label className={label}>
                   Designation (optional)
                   <Input
                     name="designation"
-                    key={role}
+                    value={designation}
+                    onChange={(e) => setDesignation(e.target.value)}
                     maxLength={60}
                     placeholder={selected.label}
                   />
@@ -290,7 +328,8 @@ export default function TeamPage() {
                 )}
                 {selected.extras.length > 0 && (
                   <div className="space-y-2 text-sm">
-                    <h3 className="font-semibold">Additional access</h3>
+                    <h3 className="font-semibold">Additional access · {extras.length} selected</h3>
+                    {client && <p className="text-slate-600">Applies only to the selected company. Editing the title alone leaves access unchanged.</p>}
                     {selected.extras.map((id) => (
                       <label className="flex items-start gap-2" key={id}>
                         <input
