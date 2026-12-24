@@ -99,8 +99,15 @@ export class RuleFallbackParserService {
 
   parseReceiptFromText(ocrText: string): ReceiptExtractionResult {
     const text = ocrText.toLowerCase();
-    const amounts = this.extractAmounts(text);
-    const totalAmount = amounts.length ? Math.max(...amounts) : undefined;
+    // IDs, phone numbers and dates can be larger than the total. Require
+    // one unambiguous labelled amount or leave the field for manual review.
+    const totals = new Set<number>();
+    for (const line of text.split(/\r?\n/)) {
+      const match = line.trim().match(/^(?:grand\s+total|net\s+total|total(?:\s+(?:amount|due|payable))?|amount\s+(?:due|payable))\s*[:=]?\s*(?:rs\.?|pkr)?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(?:rs\.?|pkr)?$/i);
+      if (match) totals.add(Number(match[1].replace(/,/g, '')));
+    }
+    const value = totals.size === 1 ? [...totals][0] : undefined;
+    const totalAmount = value && Number.isSafeInteger(Math.round(value * 100)) ? value : undefined;
     const date = this.extractDate(ocrText);
     const invoiceNumber = ocrText.match(/(?:invoice|inv|bill|receipt)\s*(?:no|#|number)?\s*[:\-]?\s*([a-z0-9\-\/]+)/i)?.[1];
 
@@ -119,7 +126,7 @@ export class RuleFallbackParserService {
       ],
       confidence: totalAmount ? 0.48 : 0.2,
       requiresAccountantReview: text.includes('tax') || text.includes('gst') || text.includes('sales tax') || text.includes('wht'),
-      notes: 'Fallback parser used. Configure a real AI provider for stronger OCR extraction.',
+      notes: 'Check the amount, date and payment method against the original before approval.',
     };
   }
 
