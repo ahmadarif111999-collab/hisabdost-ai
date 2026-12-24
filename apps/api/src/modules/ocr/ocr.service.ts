@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OcrStatus } from '@prisma/client';
 import { execFile } from 'child_process';
@@ -8,6 +8,8 @@ import { get } from '@vercel/blob';
 import { extname, isAbsolute, join } from 'path';
 import { promisify } from 'util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { recognizeImage } from './embedded-ocr';
+import { RuleFallbackParserService } from '../ai/providers/rule-fallback-parser.service';
 import { AiService } from '../ai/ai.service';
 import { ReceiptExtractionResult } from '../ai/types';
 
@@ -26,6 +28,7 @@ export class OcrService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly ai: AiService,
+    private readonly rules: RuleFallbackParserService,
   ) {}
 
   async getLatestJob(documentId: string) {
@@ -36,7 +39,10 @@ export class OcrService {
     const document = await this.prisma.document.findUnique({ where: { id: documentId } });
     if (!document) throw new NotFoundException('Document not found');
 
-    const provider = this.config.get<string>('OCR_PROVIDER') || (this.config.get<string>('GOOGLE_VISION_API_KEY') ? 'google-vision' : 'mock');
+    const configured = this.config.get<string>('OCR_PROVIDER')?.trim().toLowerCase();
+    const choice = configured || (this.config.get<string>('GOOGLE_VISION_API_KEY') ? 'google-vision' : 'embedded');
+    // Legacy mock never recognized receipts. Keep its replacement entirely on this server.
+    const provider = choice === 'mock' ? 'embedded' : choice;
     const job = await this.prisma.ocrJob.create({
       data: { documentId, provider, status: OcrStatus.PROCESSING },
     });
@@ -44,8 +50,11 @@ export class OcrService {
     await this.prisma.document.update({ where: { id: documentId }, data: { ocrStatus: OcrStatus.PROCESSING } });
 
     try {
-      const rawText = await this.extractText(document.fileUrl, document.fileType || '', provider);
-      const extracted = await this.ai.parseReceiptText(rawText);
+      const rawText = (await this.extractText(document.businessId, document.fileUrl, document.fileType || '', provider)).trim();
+      if (!rawText || rawText.length > 100000) throw Error('No usable text');
+      const extracted = provider === 'embedded'
+        ? { ...this.rules.parseReceiptFromText(rawText), provider: 'embedded', model: 'local-rules' }
+        : await this.ai.parseReceiptText(rawText);
       const extractedWithDuplicate = await this.withDuplicateSignal(document.businessId, documentId, extracted);
 
       const updatedJob = await this.prisma.ocrJob.update({
@@ -65,18 +74,20 @@ export class OcrService {
       this.logger.warn(`OCR failed for ${documentId}: ${message}`);
       await this.prisma.ocrJob.update({ where: { id: job.id }, data: { status: OcrStatus.FAILED, errorMessage: message } });
       await this.prisma.document.update({ where: { id: documentId }, data: { ocrStatus: OcrStatus.FAILED } });
-      throw new Error(message);
+      throw new UnprocessableEntityException(message);
     }
   }
 
-  private async extractText(fileUrl: string, mimeType: string, provider: string) {
+  private async extractText(businessId: string, fileUrl: string, mimeType: string, provider: string) {
     const lowerProvider = provider.toLowerCase();
     if (fileUrl.startsWith('blob-private://')) {
       const pathname = fileUrl.slice('blob-private://'.length);
+      if (!pathname.startsWith('documents/' + businessId + '/')) throw Error('Invalid company path');
       const isText = mimeType.startsWith('text/') || ['.txt', '.csv'].includes(extname(pathname).toLowerCase());
-      if (isText || lowerProvider === 'google-vision' || lowerProvider === 'tesseract') {
+      if (isText || lowerProvider === 'embedded' || lowerProvider === 'google-vision' || lowerProvider === 'tesseract') {
         const bytes = await this.readPrivateBlob(pathname);
         if (isText) return bytes.toString('utf8');
+        if (lowerProvider === 'embedded') return recognizeImage(bytes, this.config.get<string>('TESSERACT_LANG') || 'eng');
         if (lowerProvider === 'google-vision') return this.extractWithGoogleVision(bytes);
         // Tesseract needs a file path; use an isolated temporary directory only
         // for processing. The permanent original stays in the private store.
@@ -89,21 +100,20 @@ export class OcrService {
           await rm(directory, { recursive: true, force: true });
         }
       }
+      throw Error('OCR unavailable');
     }
+    if (process.env.VERCEL === '1') throw Error('A private stored document is required');
     const localPath = this.resolveLocalPath(fileUrl);
 
     if (mimeType.startsWith('text/') || ['.txt', '.csv'].includes(extname(localPath).toLowerCase())) {
       return readFile(localPath, 'utf8');
     }
 
+    if (lowerProvider === 'embedded') return recognizeImage(await readFile(localPath), this.config.get<string>('TESSERACT_LANG') || 'eng');
     if (lowerProvider === 'google-vision') return this.extractWithGoogleVision(await readFile(localPath));
     if (lowerProvider === 'tesseract') return this.extractWithTesseract(localPath);
 
-    return [
-      'OCR provider is not configured.',
-      'Manual document review required.',
-      'Set OCR_PROVIDER=google-vision with GOOGLE_VISION_API_KEY, or OCR_PROVIDER=tesseract with the tesseract CLI installed.',
-    ].join('\n');
+    throw Error('OCR unavailable');
   }
 
   private resolveLocalPath(fileUrl: string) {
