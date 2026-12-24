@@ -1,3 +1,5 @@
+import { CopiesController,CopiesService } from './copies';
+import { BillingController,BillingService } from './firm-billing';
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { AuthModule } from '../auth/auth.module';
@@ -13,8 +15,8 @@ import { FirmService } from './firm.service';
     BusinessesModule,
     ReferenceNumbersModule,
   ],
-  controllers: [FirmController],
-  providers: [FirmService],
+  controllers: [FirmController,BillingController,CopiesController],
+  providers: [FirmService,BillingService,CopiesService],
   exports: [FirmService],
 })
 export class FirmModule {}

@@ -1,4 +1,5 @@
 "use client";
+import {Evidence} from '@/components/Evidence';
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -556,7 +557,8 @@ function Detail({
         </div>
       )}
       <div className="border-t pt-4">
-        <h3 className="text-sm font-semibold">Document history</h3>
+        <Evidence reference={row.referenceNo}/>
+        <h3 className="mt-4 text-sm font-semibold">Document history</h3>
         {historyError && <p>History unavailable. Refresh to retry.</p>}
         {events.map((e, i) => (
           <p key={i} className="mt-2 break-words text-xs text-slate-600">

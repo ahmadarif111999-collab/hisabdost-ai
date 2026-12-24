@@ -13,6 +13,7 @@ const BUSINESS_KEY = 'pakbooks_business_id';
 
 type ApiOptions = RequestInit & {
   skipAuth?: boolean;
+  binary?: boolean;
 };
 
 export function getToken() {
@@ -91,6 +92,7 @@ export async function api<T>(
 ): Promise<T> {
   const {
     skipAuth,
+    binary,
     headers,
     ...fetchOptions
   } = options;
@@ -180,6 +182,11 @@ export async function api<T>(
     return null as T;
   }
 
+  if (binary) {
+    const blob=await response.blob();
+    if (!skipAuth && token !== getToken()) throw new Error('Your sign-in changed. Open the page again.');
+    return blob as T;
+  }
   const text = await response.text();
 
   if (!text) {

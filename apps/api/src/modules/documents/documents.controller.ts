@@ -69,13 +69,14 @@ export class DocumentsController {
     documentType?: DocumentType,
     @Query('process')
     process?: string,
+    @Query('uploadId') uploadId?:string,
   ) {
     const document =
       await this.documents.createFromUpload(
         user.sub,
         businessId,
         file,
-        documentType || 'OTHER',
+        documentType || 'OTHER', uploadId,
       );
 
     if (

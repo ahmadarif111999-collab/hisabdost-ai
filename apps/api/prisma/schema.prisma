@@ -108,6 +108,7 @@ model User {
 }
 
 model Organization {
+  feeEntries FirmBillingEntry[]
   id               String                @id @default(cuid())
   name             String
   type             OrganizationType      @default(BUSINESS)
@@ -138,6 +139,7 @@ model OrganizationMember {
 }
 
 model Business {
+  feeEntries FirmBillingEntry[]
   id                   String                      @id @default(cuid())
   organizationId       String
   name                 String
@@ -802,4 +804,32 @@ model CommercialOrder {
   @@unique([businessId,referenceNo])
   @@unique([businessId,postedId])
   @@index([businessId,state,createdAt])
+}
+
+// Firm records are never a client's tax invoices, payments or journal entries.
+model FirmBillingEntry {
+  id String @id @default(uuid())
+  firmId String
+  clientId String
+  createdById String
+  operationId String
+  fingerprint String
+  reference String
+  invoiceId String?
+  issued DateTime @db.Date
+  due DateTime? @db.Date
+  description String
+  currency String
+  amount Decimal @db.Decimal(18,2)
+  firmName String
+  clientName String
+  createdAt DateTime @default(now())
+  firm Organization @relation(fields:[firmId],references:[id],onDelete:Restrict)
+  client Business @relation(fields:[clientId],references:[id],onDelete:Restrict)
+  invoice FirmBillingEntry? @relation("FeeReceipts",fields:[invoiceId, firmId, clientId, currency],references:[id, firmId, clientId, currency],onDelete:Restrict,onUpdate:Restrict)
+  receipts FirmBillingEntry[] @relation("FeeReceipts")
+  @@unique([firmId, operationId])
+  @@unique([firmId, reference])
+  @@unique([id, firmId, clientId, currency])
+  @@index([firmId, clientId, issued])
 }

@@ -240,7 +240,7 @@ export default function FirmPage() {
             </div>
 
             <Card className="border-slate-200">
-              <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Firm billing</p><h2 className="mt-1 text-lg font-semibold">Professional fee receivables</h2><p className="text-sm text-slate-500">Independent billing is scheduled for Implementation 13. Client sales invoices are not amounts due to the firm.</p></div><span className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-600">Not configured</span></div>
+              <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Firm billing</p><h2 className="mt-1 text-lg font-semibold">Professional fee receivables</h2><p className="text-sm text-slate-500">Track firm fees, overdue invoices and receipts separately from client sales.</p></div><Link href="/firm/billing" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white">Open firm billing</Link></div>
             </Card>
             <div id="active-clients" className="grid scroll-mt-36 gap-6">
               <Card>

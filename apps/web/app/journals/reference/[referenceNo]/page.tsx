@@ -1,4 +1,5 @@
 'use client';
+import {Evidence} from '@/components/Evidence';
 
 import Link from 'next/link';
 
@@ -538,7 +539,8 @@ export default function JournalReferencePage() {
               </Card>
 
               <Card>
-                <div className="flex items-end justify-between gap-3">
+                {referenceNo!=='JE-PENDING'&&<Evidence reference={referenceNo}/>}
+                <div className="mt-4 flex items-end justify-between gap-3">
                   <div>
                     <h2 className="text-xl font-bold text-slate-900">
                       Debit and

@@ -1,4 +1,5 @@
 'use client';
+import {FileActions} from '@/components/Evidence';
 
 import Link from 'next/link';
 
@@ -685,6 +686,7 @@ export default function DocumentReferencePage() {
                 </div>
               </Card>
 
+              {!manual && <FileActions key={referenceNo} reference={referenceNo}/>}
               {linkedReference ||
               linkedJournalReference ? (
                 <Card>

@@ -17,7 +17,7 @@ type Item = { label: string; href: string };
 type Group = { title: string; items: Item[] };
 const item = (label: string, href: string): Item => ({ label, href });
 const firmGroups: Group[] = [
-  { title: 'Workspace', items: [item('Firm dashboard', '/firm'), item('Add client company', '/onboarding')] },
+  { title: 'Workspace', items: [item('Firm dashboard', '/firm'), item('Professional fees', '/firm/billing'), item('Add client company', '/onboarding')] },
   { title: 'Approvals', items: [item('AI approvals', '/approvals'), item('Report requests', '/report-requests')] },
   { title: 'Documents', items: [item('Missing documents', '/documents?missing=true&scope=firm'), item('Document vault', '/documents')] },
   { title: 'Setup', items: [item('Account library', '/account-library'), item('Cost centre library', '/cost-centre-library'), item('Users & access', '/accountant')] },
@@ -32,7 +32,7 @@ const clientGroups: Group[] = [
   { title: 'Documents', items: [item('Document vault', '/documents'), item('Missing documents', '/documents?missing=true')] },
   { title: 'Setup', items: [item('Accounting periods', '/periods'), item('AI approvals', '/approvals'), item('Users & access', '/accountant')] },
 ];
-const firmRoutes = new Set(['/firm', '/onboarding', '/account-library', '/cost-centre-library']);
+const firmRoutes = new Set(['/firm', '/firm/billing', '/onboarding', '/account-library', '/cost-centre-library']);
 const WorkspaceContext = createContext<Workspace | null>(null);
 export function useWorkspace() {
   const value = useContext(WorkspaceContext);
