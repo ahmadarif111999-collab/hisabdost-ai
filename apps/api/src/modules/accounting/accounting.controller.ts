@@ -190,8 +190,9 @@ export class AccountingController {
   }
 
   @Get('journal-options')
-  journalOptions(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string) {
-    return this.accounting.journalOptions(user.sub, businessId);
+  journalOptions(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string, @Query('scope') scope?: string) {
+    if (scope === 'permission') return this.accounting.journalPermission(user.sub, businessId);
+    return this.accounting.journalOptions(user.sub, businessId, scope === 'invoice');
   }
 
   @Post('journals')

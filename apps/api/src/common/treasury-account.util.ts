@@ -1,8 +1,8 @@
 type TreasuryAccount = { id: string; code: string; type: string; parentAccountId: string | null };
 export type TreasuryKind = 'cash' | 'bank' | 'wallet';
 // Classify by approved chart hierarchy, never by arbitrary name matching for posting.
-export function treasuryKind(accounts: TreasuryAccount[], id: string): TreasuryKind | null {
-  const byId = new Map(accounts.map(a => [a.id,a]));
+export function treasuryKind(accounts: TreasuryAccount[], id: string,
+  byId: ReadonlyMap<string, TreasuryAccount> = new Map(accounts.map(a => [a.id,a]))): TreasuryKind | null {
   const seen = new Set<string>();
   let current = byId.get(id);
   while (current && current.type === 'ASSET' && !seen.has(current.id)) {

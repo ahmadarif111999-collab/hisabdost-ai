@@ -469,6 +469,7 @@ async function main() {
     const voucherVendor = await prisma.vendor.create({data:{businessId:voucherBusiness.id,name:'Voucher vendor'}});
     const voucherCentre = await prisma.costCentre.create({data:{businessId:voucherBusiness.id,code:'V-01',name:'Voucher centre'}});
     const voucherAccess = {getUserAccessForBusiness:async (id:string,company:string)=>{assert.equal(company,voucherBusiness.id);return {business:voucherBusiness,firmMembership:id===user.id?{role:'FIRM_ACCOUNTANT'}:null,clientMembership:id===user.id?null:{role:'CLIENT_STAFF'}};}} as unknown as BusinessesService;
+    voucherAccess.getVoucherAccess = voucherAccess.getUserAccessForBusiness;
     const voucherAccounting = new AccountingService(prisma,voucherAccess,{ensurePostingAllowed:async()=>voucherPeriod} as unknown as PeriodsService,refs);
     const voucherDto = {narration:'Party voucher',operationId:randomUUID(),lines:[{accountId:voucherAr.id,debit:125,credit:0,partyType:'customer' as const,partyId:voucherCustomer.id,costCentreId:voucherCentre.id},{accountId:voucherSales.id,debit:0,credit:100},{accountId:voucherAp.id,debit:0,credit:25,partyType:'vendor' as const,partyId:voucherVendor.id}]};
     const voucherOptions=await voucherAccounting.journalOptions(user.id,voucherBusiness.id);
@@ -546,6 +547,7 @@ async function main() {
     await prisma.accountingPeriod.update({where:{id:voucherPeriod.id},data:{status:'OPEN'}});
     const invoice12Business = await prisma.business.update({where:{id:voucherBusiness.id},data:{isSalesTaxRegistered:true}});
     const invoice12Access = {getUserAccessForBusiness:async(id:string,company:string)=>{assert.equal(company,voucherBusiness.id);return {business:invoice12Business,firmMembership:id===user.id?{role:'FIRM_ACCOUNTANT'}:null,clientMembership:id===user.id?null:{role:'CLIENT_STAFF'}};},getAccessibleBusiness:async(_id:string,company:string)=>{assert.equal(company,voucherBusiness.id);return invoice12Business;}} as unknown as BusinessesService;
+    invoice12Access.getVoucherAccess = invoice12Access.getUserAccessForBusiness;
     const invoice12Service = new InvoicesService(prisma,invoice12Access,{ensurePostingAllowed:async()=>voucherPeriod} as unknown as PeriodsService,refs);
     const invoice12Tax = await account('2200','Sales tax payable','LIABILITY',voucherBusiness.id);
     const invoice12Ar = await prisma.account.create({data:{businessId:voucherBusiness.id,code:'1101',name:'Trade receivables',type:'ASSET',parentAccountId:voucherAr.id}});
@@ -584,6 +586,34 @@ async function main() {
     const commercial12Stock = await account('1200','Inventory','ASSET',voucherBusiness.id);
     const commercial12Ap = await prisma.account.create({data:{businessId:voucherBusiness.id,code:'2001',name:'Trade payables',type:'LIABILITY',parentAccountId:voucherAp.id}});
     const commercial12Doc = await prisma.document.create({data:{businessId:voucherBusiness.id,originalFilename:'supplier-invoice.pdf',fileUrl:'ci-only',fileType:'application/pdf'}});
+    // 12B.1 hotfix. Option reads must preserve company boundaries and posting rules.
+    const salesPicker = await voucherAccounting.journalOptions(user.id, voucherBusiness.id, true);
+    assert.equal(salesPicker.businessId, voucherBusiness.id);
+    assert(salesPicker.accounts.some(a => a.id === invoice12Ar.id && a.partyKind === 'customer'));
+    assert(salesPicker.accounts.some(a => a.id === voucherSales.id));
+    assert(!salesPicker.accounts.some(a => a.id === voucherAp.id || a.id === foreign.id));
+    assert(salesPicker.customers.some(c => c.id === voucherCustomer.id && 'paymentTermsDays' in c && 'defaultAccountId' in c));
+    assert(!salesPicker.customers.some(c => c.id === foreignCustomer.id));
+    assert.equal(salesPicker.vendors.length, 0);
+    assert.equal((await voucherAccounting.journalOptions(staff.id, voucherBusiness.id, true)).customers.length, 0);
+    assert.deepEqual(await voucherAccounting.journalPermission(user.id, voucherBusiness.id), {businessId:voucherBusiness.id, canPost:true});
+    const purchasePicker = await commercial12Service.options(user.id, voucherBusiness.id);
+    assert.equal(purchasePicker.businessId, voucherBusiness.id);
+    assert(purchasePicker.accounts.some(a => a.id === commercial12Stock.id && a.purchase && !a.expense));
+    assert(purchasePicker.accounts.some(a => a.id === treasuryExpense.id && a.expense && a.purchase));
+    assert(purchasePicker.accounts.some(a => a.id === commercial12Ap.id && a.payable && !a.paid));
+    assert(purchasePicker.accounts.some(a => a.id === treasuryChild.id && !a.payable && a.paid));
+    assert(purchasePicker.documents.some(d => d.id === commercial12Doc.id));
+    assert(!purchasePicker.documents.some(d => d.id === foreignDoc.id));
+    assert(!purchasePicker.vendors.some(v => v.id === foreignVendor.id));
+    assert.deepEqual(await commercial12Service.postingPermission(staff.id,voucherBusiness.id), {businessId:voucherBusiness.id, canPost:false});
+    assert.equal((await commercial12Service.options(staff.id,voucherBusiness.id)).vendors.length, 0);
+    for (const action of [
+      () => voucherAccounting.createSale(staff.id, voucherBusiness.id, { amount: 10 }),
+      () => voucherAccounting.paySupplier(staff.id, voucherBusiness.id, { amount: 10, paymentMethod: 'cash' }),
+      () => voucherAccounting.receivePayment(staff.id, voucherBusiness.id, { amount: 10, paymentMethod: 'cash' }),
+    ]) await assert.rejects(action, /Accounting access is required/);
+    console.log('Voucher options, company isolation and register permission checks passed.');
     const commercial12Before=await voucherCount();
     const commercial12VendorBefore=await voucherSubledger.read(user.id,voucherBusiness.id,'vendor',voucherVendor.id,pakistanToday());
     const commercial12Dto:CommercialPurchaseDto={kind:'purchase',operationId:randomUUID(),date:pakistanToday(),dueDate:pakistanToday(),vendorId:voucherVendor.id,supplierReference:' CI-BILL  001 ',paymentMode:'payable',paymentAccountId:commercial12Ap.id,taxTreatment:'recoverable',documentId:commercial12Doc.id,items:[{description:'Inventory',quantity:2,unitPrice:100,discountAmount:20,taxAmount:18,accountId:commercial12Stock.id,costCentreId:voucherCentre.id},{description:'Freight',quantity:1,unitPrice:50,accountId:treasuryExpense.id}]};

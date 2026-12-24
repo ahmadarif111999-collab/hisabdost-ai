@@ -557,7 +557,7 @@ export function TransactionRegisterPage({
                 href="/transactions"
                 className="hd-register-action"
               >
-                New transaction
+                Transaction centre
               </Link>
             </div>
           </section>
