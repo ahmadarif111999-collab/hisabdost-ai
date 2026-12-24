@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button, Card, Input } from '@/components/Card';
 import { api, setBusinessId } from '@/lib/api';
@@ -28,6 +28,7 @@ type Member = {
 };
 
 type Dashboard = {
+  canManageTeam:boolean;
   firm: {
     name: string;
     planName: string;
@@ -49,11 +50,9 @@ export default function FirmPage() {
   const router = useRouter();
   const [data, setData] = useState<Dashboard | null>(null);
   const [clientSearch, setClientSearch] = useState('');
-  const [memberEmail, setMemberEmail] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [invitingMember, setInvitingMember] = useState(false);
   const [archivingClientId, setArchivingClientId] = useState<string | null>(null);
 
   async function load() {
@@ -72,36 +71,6 @@ export default function FirmPage() {
   useEffect(() => {
     void load();
   }, []);
-
-  async function inviteFirmMember(event: FormEvent) {
-    event.preventDefault();
-
-    if (invitingMember) {
-      return;
-    }
-
-    setMessage('');
-    setError('');
-    setInvitingMember(true);
-
-    try {
-      await api('/firm/members/invite', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: memberEmail.trim(),
-          role: 'FIRM_PARTNER',
-        }),
-      });
-
-      setMemberEmail('');
-      setMessage('Firm member access granted.');
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not invite firm member');
-    } finally {
-      setInvitingMember(false);
-    }
-  }
 
   async function archiveClient(client: Client) {
     if (archivingClientId) {
@@ -212,7 +181,7 @@ export default function FirmPage() {
               <Metric
                 label="Firm users"
                 value={`${data.members.length}/${data.firm.firmUserLimit}`}
-                detail="Partners connected"
+                detail="Active firm members"
                 href="#firm-users"
               />
               <Metric
@@ -333,29 +302,11 @@ export default function FirmPage() {
                 <div>
                   <h2 className="text-xl font-bold text-slate-900">Firm users</h2>
                   <p className="text-sm text-slate-500">
-                    Connected partners inside this shared firm workspace.
+                    Active members in this firm workspace.
                   </p>
                 </div>
 
-                <form onSubmit={inviteFirmMember} className="flex w-full flex-col items-start gap-2 sm:flex-row sm:items-stretch md:w-auto">
-                  <Input
-                    type="email"
-                    aria-label="Partner email"
-                    className="min-w-0"
-                    placeholder="partner@email.com"
-                    value={memberEmail}
-                    onChange={(event) => setMemberEmail(event.target.value)}
-                    required
-                    disabled={invitingMember}
-                  />
-                  <Button
-                    type="submit"
-                    disabled={invitingMember}
-                    className="disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {invitingMember ? 'Inviting...' : 'Invite'}
-                  </Button>
-                </form>
+                {data.canManageTeam && <Link href="/accountant" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white">Manage users and invitations</Link>}
               </div>
 
               <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">

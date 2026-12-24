@@ -100,7 +100,7 @@ function LoginForm() {
           <div className="mt-8 grid gap-3 sm:grid-cols-2">
             <Feature
               title="One shared firm"
-              text="All five partners work inside ProBiz Consultants instead of separate personal firms."
+              text="Invited partners and staff work in one ProBiz Consultants workspace."
             />
             <Feature
               title="Client books"
@@ -177,7 +177,8 @@ function LoginForm() {
           </form>
           <div className="mt-5 border-t border-slate-200 pt-4 text-sm">
             <h3 className="font-semibold">First time here or forgot your password?</h3>
-            <p className="my-2 text-slate-600">Partners can use a private 15-minute code to set their own password. Open recovery to see available options.</p>
+            <Link href="/join" className="mt-2 block font-medium text-emerald-800 underline">Accept a firm or client invitation</Link>
+            <p className="my-2 text-slate-600">Use an invitation code to join. Existing partners can open recovery to see available options.</p>
             <Link href="/recover" className="font-medium text-emerald-800 underline">Recover access with a private code</Link>
           </div>
 

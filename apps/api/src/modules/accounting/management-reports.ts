@@ -113,7 +113,8 @@ export class ManagementReports {
           : role === "CLIENT_STAFF"
             ? permission?.allowClientStaffViewReports
             : false;
-    if (!a.firmMembership && !view)
+    const extras = a.clientMembership?.extraAccess || [];
+    if (!a.firmMembership && !view && !extras.includes('ANALYSIS') && !extras.includes('ANALYSIS_EXPORT'))
       throw new ForbiddenException("The firm has not granted report access.");
     const b = await this.db.business.findFirstOrThrow({
       where: { id: businessId, status: "active" },
@@ -122,7 +123,7 @@ export class ManagementReports {
     return {
       ...b,
       firm: !!a.firmMembership,
-      direct: this.approvals.canDirectExport(a, permission),
+      direct: this.approvals.canDirectExport(a, permission) || extras.includes('ANALYSIS_EXPORT'),
     };
   }
   private async ageing(tx: Tx, businessId: string, d: Filter) {
@@ -662,8 +663,7 @@ export class ManagementReports {
     const a = await this.access(userId, businessId);
     const format = d.format || "xlsx",
       reportType = "analysis-" + d.kind;
-    if (!request && !d.approval)
-      await this.approvals.assertCanDirectExport(userId, businessId);
+    if (!request && !d.approval && !a.direct) throw new ForbiddenException('An approved export is required.');
     const view = await this.view(userId, businessId, d);
     const filters = {
       kind: d.kind,

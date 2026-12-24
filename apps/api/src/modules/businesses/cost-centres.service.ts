@@ -30,7 +30,7 @@ export class CostCentresService {
   }
   async library(userId: string) {
     const member = await this.businesses.ensureFirmUser(userId);
-    return { templates: await templatesFor(this.prisma, member.organizationId), canManage: ['FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','OWNER','SUPER_ADMIN'].includes(member.role) };
+    return { templates: await templatesFor(this.prisma, member.organizationId), canManage: ['FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','OWNER','SUPER_ADMIN'].includes(member.role) || member.extraAccess?.includes('TEMPLATES') };
   }
   async saveTemplate(userId: string, templateId: string, body: unknown) {
     const member = await this.businesses.ensureFirmUser(userId);
@@ -38,7 +38,7 @@ export class CostCentresService {
     const input=body as Record<string,unknown>;
     return this.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${member.organizationId} FOR UPDATE`;
-      const currentMember=await tx.organizationMember.findFirst({where:{organizationId:member.organizationId,userId,status:'active',role:{in:['FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','OWNER','SUPER_ADMIN']}}});
+      const currentMember=await tx.organizationMember.findFirst({where:{organizationId:member.organizationId,userId,status:'active',OR:[{role:{in:['FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','OWNER','SUPER_ADMIN']}},{extraAccess:{has:'TEMPLATES'}}]}});
       if(!currentMember)throw new ForbiddenException('Firm partner or manager access required.');
       const prior=(await templatesFor(tx,member.organizationId)).find(t=>t.id===templateId);
       if(!prior)throw new BadRequestException('Unknown cost centre template.');

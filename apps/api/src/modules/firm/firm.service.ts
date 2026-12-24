@@ -7,8 +7,6 @@ import {
   ApproveAccountHeadRequestDto,
   CreateAccountTemplateDto,
   CreateClientBusinessDto,
-  InviteClientUserDto,
-  InviteFirmMemberDto,
   RejectRequestDto,
 } from './dto/firm.dto';
 
@@ -108,6 +106,7 @@ export class FirmService {
     ]);
 
     return {
+      canManageTeam: membership.role === 'FIRM_PARTNER',
       firm: membership.organization,
       clientSlotsUsed: clients.length,
       clientSlotLimit: membership.organization.clientSlotLimit,
@@ -172,71 +171,6 @@ export class FirmService {
 
   async archiveClient(userId: string, businessId: string) {
     return this.businesses.archiveClientBusiness(userId, businessId);
-  }
-
-  async inviteFirmMember(userId: string, dto: InviteFirmMemberDto) {
-    const membership = await this.businesses.ensureFirmAdministrator(userId);
-
-    const target = await this.prisma.user.findUnique({
-      where: {
-        email: dto.email.toLowerCase().trim(),
-      },
-    });
-
-    if (!target) {
-      throw new NotFoundException('Firm member must register first with this email.');
-    }
-
-    const count = await this.prisma.organizationMember.count({
-      where: {
-        organizationId: membership.organizationId,
-        status: 'active',
-      },
-    });
-
-    if (count >= membership.organization.firmUserLimit) {
-      throw new BadRequestException(
-        `Firm user limit reached (${count}/${membership.organization.firmUserLimit}).`,
-      );
-    }
-
-    return this.prisma.organizationMember.upsert({
-      where: {
-        organizationId_userId: {
-          organizationId: membership.organizationId,
-          userId: target.id,
-        },
-      },
-      update: {
-        role: dto.role || 'FIRM_PARTNER',
-        status: 'active',
-      },
-      create: {
-        organizationId: membership.organizationId,
-        userId: target.id,
-        role: dto.role || 'FIRM_PARTNER',
-        status: 'active',
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            phone: true,
-          },
-        },
-      },
-    });
-  }
-
-  async inviteClientUser(userId: string, businessId: string, dto: InviteClientUserDto) {
-    return this.businesses.inviteClientUser(
-      userId,
-      businessId,
-      dto.email,
-      dto.role || 'CLIENT_OWNER',
-    );
   }
 
   async accountLibrary(userId: string) {

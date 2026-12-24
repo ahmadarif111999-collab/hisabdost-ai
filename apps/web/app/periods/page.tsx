@@ -251,7 +251,7 @@ export default function PeriodsPage() {
     if (!businessId) return;
 
     const reopenReason = window.prompt(
-      `Reason required to reopen ${period.label}. This action is allowed only for Ahmad Arif.`,
+      `Reason required to reopen ${period.label}. Only a firm partner can do this.`,
     );
 
     if (!reopenReason?.trim()) return;
@@ -456,7 +456,7 @@ export default function PeriodsPage() {
                 <Card>
                   <h2 className="text-xl font-bold text-slate-900">Accounting periods</h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    Run year-end close before final close. Reopening and final close are Ahmad-only.
+                    Run year-end close before final close. Reopening and final close require an active firm partner.
                   </p>
 
                   <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200" tabIndex={0} role="region" aria-label="Period dates and actions">
