@@ -53,7 +53,8 @@ export class CommercialPurchasesService {
     return {...meta, vendors, costCentres, documents, accounts: purchaseOptions(accounts, firm)};
   }
 
-  async create(userId: string, businessId: string, dto: CommercialPurchaseDto) {
+  async create(userId: string, businessId: string, dto: CommercialPurchaseDto,
+    onPosted?: (tx: Prisma.TransactionClient, id: string, reference: string, journal: string) => Promise<void>) {
     const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
     const { firm, canPost } = permissions(access);
     if (!canPost) throw new ForbiddenException('Authorized accounting access is required to post purchase and expense vouchers.');
@@ -113,6 +114,7 @@ export class CommercialPurchasesService {
         const journalReference=await newPostingReference(tx,this.references,businessId,'journal',entry.id,date);
         if (dto.documentId) await tx.document.update({where:{id:dto.documentId},data:{linkedEntityId:expense.id,linkedEntityType:dto.kind}});
         await tx.auditLog.create({data:{businessId,organizationId:access.business.organizationId,userId,action:'COMMERCIAL_'+dto.kind.toUpperCase()+'_POSTED',entityType:'Expense',entityId:expense.id,afterJson:{voucherReference,journalReference,details,supplierReference:reference,vendorId:vendor?.id||null}}});
+        if (onPosted) await onPosted(tx, expense.id, voucherReference, journalReference);
         return {id:expense.id,referenceNo:voucherReference,journalReference,kind:dto.kind,total:total.toFixed(2)};
       });
   }

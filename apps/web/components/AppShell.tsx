@@ -24,7 +24,7 @@ const firmGroups: Group[] = [
 ];
 const clientGroups: Group[] = [
   { title: 'Overview', items: [item('Client dashboard', '/dashboard')] },
-  { title: 'Accounting', items: [item('Transaction centre', '/transactions'), item('New journal voucher', '/journal-voucher'), item('Journals', '/journals'), item('Chart of accounts', '/accounts'), item('Cost centres', '/cost-centres'), item('General ledgers', '/ledgers')] },
+  { title: 'Accounting', items: [item('Transaction centre', '/transactions'), item('Orders and drafts', '/orders'), item('New journal voucher', '/journal-voucher'), item('Journals', '/journals'), item('Chart of accounts', '/accounts'), item('Cost centres', '/cost-centres'), item('General ledgers', '/ledgers')] },
   { title: 'Sales', items: [item('Customers', '/customers'), item('New sales invoice', '/invoices/new'), item('Paid sale', '/transactions/paid-sale'), item('Invoices', '/invoices')] },
   { title: 'Purchasing', items: [item('Vendors', '/vendors'), item('New supplier invoice', '/purchases/new'), item('New expense voucher', '/expenses/new'), item('Purchase register', '/purchases'), item('Expense register', '/expenses')] },
   { title: 'Treasury', items: [item('Cash & bank', '/cash-bank'), item('Treasury vouchers', '/treasury-voucher')] },

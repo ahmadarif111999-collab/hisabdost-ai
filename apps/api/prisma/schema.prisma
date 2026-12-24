@@ -163,6 +163,7 @@ model Business {
   costCentres          CostCentre[]
   customers            Customer[]
   vendors              Vendor[]
+  commercialOrders     CommercialOrder[]
   invoices             Invoice[]
   expenses             Expense[]
   payments             Payment[]
@@ -772,4 +773,33 @@ model PartySettlement {
   @@index([businessId, partyKind, partyId, effectiveDate])
   @@index([openLineId])
   @@index([creditLineId])
+}
+
+// Pre-posting documents only. No accounting entry exists until a successful conversion.
+model CommercialOrder {
+  id              String    @id @default(cuid())
+  businessId      String
+  referenceNo     String
+  kind            String
+  state           String    @default("DRAFT")
+  version         Int       @default(1)
+  createdById     String
+  requestId       String
+  requestHash     String
+  partyId         String
+  partyName       String
+  amount          Decimal   @db.Decimal(18,2)
+  currency        String
+  payload         Json
+  approvedById    String?
+  postedId        String?
+  postedReference String?
+  journalReference String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  business        Business @relation(fields:[businessId],references:[id],onDelete:Restrict)
+  @@unique([businessId,createdById,requestId])
+  @@unique([businessId,referenceNo])
+  @@unique([businessId,postedId])
+  @@index([businessId,state,createdAt])
 }

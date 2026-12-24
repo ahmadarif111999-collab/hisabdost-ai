@@ -1,3 +1,5 @@
+import { CommercialOrdersController, CommercialOrdersService } from './commercial-orders';
+import { InvoicesModule } from '../invoices/invoices.module';
 import { CommercialPurchasesController } from './commercial-purchases.controller';
 import { CommercialPurchasesService } from './commercial-purchases.service';
 import { PartySubledgersController } from './party-subledgers.controller';
@@ -38,6 +40,7 @@ import { ReportApprovalService } from './report-approval.service';
 
 @Module({
   imports: [
+    InvoicesModule,
     AuthModule,
     PrismaModule,
     BusinessesModule,
@@ -46,6 +49,7 @@ import { ReportApprovalService } from './report-approval.service';
   ],
 
   controllers: [
+    CommercialOrdersController,
     AccountingController,
     CommercialPurchasesController,
     PartySubledgersController,
@@ -56,6 +60,7 @@ import { ReportApprovalService } from './report-approval.service';
   ],
 
   providers: [
+    CommercialOrdersService,
     AccountingService,
     CommercialPurchasesService,
     PartySubledgersService,

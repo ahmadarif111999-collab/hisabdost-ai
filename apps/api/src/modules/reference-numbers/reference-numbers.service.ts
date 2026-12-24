@@ -8,6 +8,10 @@ type ReferenceRecord = {
 };
 
 const PREFIXES: Record<string, string> = {
+  sales_order: 'SO',
+  purchase_order: 'PO',
+  sales_draft: 'SD',
+  purchase_draft: 'PD',
   journal: 'JE',
   invoice: 'INV',
   payment: 'PAY',

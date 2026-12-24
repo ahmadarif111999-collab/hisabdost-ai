@@ -102,7 +102,8 @@ export class InvoicesService {
       journals:entries.map(e=>({referenceNo:refs[e.id],status:e.status}))};
   }
 
-  async create(userId: string, businessId: string, dto: CreateInvoiceDto) {
+  async create(userId: string, businessId: string, dto: CreateInvoiceDto,
+    onPosted?: (tx: Prisma.TransactionClient, id: string, reference: string, journal: string) => Promise<void>) {
     const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
     const firm = Boolean(access.firmMembership && firmRoles.includes(access.firmMembership.role));
     const client = Boolean(access.clientMembership && ['CLIENT_OWNER','CLIENT_MANAGER'].includes(access.clientMembership.role));
@@ -159,6 +160,7 @@ export class InvoicesService {
         const entry=await tx.journalEntry.create({data:{businessId,accountingPeriodId:period.id,entryDate:invoiceDate,sourceType:'invoice',sourceId:invoice.id,narration:`Invoice ${invoiceNumber}`,createdById:userId,lines:{create:lines}}});
         const journalReference=await newPostingReference(tx,this.references,businessId,'journal',entry.id,invoiceDate);
         await tx.auditLog.create({data:{businessId,organizationId:access.business.organizationId,userId,action:'SALES_INVOICE_POSTED',entityType:'Invoice',entityId:invoice.id,afterJson:{contactAtPosting:commercialContact(access.business,customer),invoiceNumber,journalReference,total:total.toString(),tax:tax.toString(),discount:discount.toString()}}});
+        if (onPosted) await onPosted(tx, invoice.id, invoiceNumber, journalReference);
         return {...invoice,displayNumber:invoice.invoiceNumber,journalReference,accountingPeriod:{id:period.id,label:period.label,status:period.status}};
       });
   }
