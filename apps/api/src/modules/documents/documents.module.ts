@@ -1,3 +1,4 @@
+import { EvidenceController, EvidenceService } from './evidence';
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { AccountingModule } from '../accounting/accounting.module';
@@ -17,8 +18,8 @@ import { DocumentsService } from './documents.service';
     OcrModule,
     ReferenceNumbersModule,
   ],
-  controllers: [DocumentsController],
-  providers: [DocumentsService],
+  controllers: [DocumentsController,EvidenceController],
+  providers: [DocumentsService,EvidenceService],
   exports: [DocumentsService],
 })
 export class DocumentsModule {}

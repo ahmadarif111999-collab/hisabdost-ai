@@ -1,4 +1,5 @@
 'use client';
+import {FileActions} from '@/components/Evidence';
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -1202,6 +1203,7 @@ export default function DocumentsPage() {
                     </div>
 
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      {active.fileType!=='application/x-hisabdost-manual-resolution'&&(active.documentNo||active.referenceNo)&&<div className="sm:col-span-2"><FileActions key={active.documentNo||active.referenceNo} reference={active.documentNo||active.referenceNo||''}/></div>}
                       <Info label="Document reference" value={active.documentNo || active.referenceNo || 'DOC pending'} />
                       <Info label="Uploaded by" value={active.uploadedByName || 'Unknown user'} />
                       <Info label="Journal reference" value={active.linkedJournalReferenceNo || '-'} />

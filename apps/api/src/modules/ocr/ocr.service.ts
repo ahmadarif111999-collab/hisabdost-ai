@@ -61,11 +61,11 @@ export class OcrService {
 
       return { document: { ...document, ocrStatus: OcrStatus.COMPLETED }, ocrJob: updatedJob, extracted: extractedWithDuplicate };
     } catch (error) {
-      const message = (error as Error).message;
+      const message = 'Recognition failed. The private original was retained for manual review.';
       this.logger.warn(`OCR failed for ${documentId}: ${message}`);
       await this.prisma.ocrJob.update({ where: { id: job.id }, data: { status: OcrStatus.FAILED, errorMessage: message } });
       await this.prisma.document.update({ where: { id: documentId }, data: { ocrStatus: OcrStatus.FAILED } });
-      throw error;
+      throw new Error(message);
     }
   }
 
@@ -101,7 +101,7 @@ export class OcrService {
 
     return [
       'OCR provider is not configured.',
-      `File: ${fileUrl}`,
+      'Manual document review required.',
       'Set OCR_PROVIDER=google-vision with GOOGLE_VISION_API_KEY, or OCR_PROVIDER=tesseract with the tesseract CLI installed.',
     ].join('\n');
   }
@@ -121,7 +121,7 @@ export class OcrService {
     return stdout;
   }
 
-  private async readPrivateBlob(pathname: string): Promise<Buffer> {
+  async readPrivateBlob(pathname: string): Promise<Buffer> {
     const token = this.config.get<string>('BLOB_READ_WRITE_TOKEN')?.trim();
     const storeId = this.config.get<string>('BLOB_STORE_ID')?.trim();
     // The SDK resolves the short-lived Vercel OIDC token at call time.

@@ -340,7 +340,11 @@ export class ReferencePresentationService {
       ]),
     );
 
+    const otherLinks = await this.prisma.businessReference.findMany({where:{businessId,entityId:{in:linkedIds},entityType:{notIn:['expense','purchase']}}});
+    const bySource = new Map(otherLinks.map(r=>[r.entityType+':'+r.entityId,r.referenceNo]));
     for (const document of documents) {
+      delete document.fileUrl;
+      delete document.storageKey;
       const linkedId = this.linkedAccountingId(document);
       const linkedExpense = expenseByDocument.get(document.id) ||
         (linkedId ? expenseMap.get(linkedId) : undefined);
@@ -404,6 +408,16 @@ export class ReferencePresentationService {
             ? 'Accounting record'
             : null;
 
+      if (!linkedExpense && document.linkedEntityId) {
+        const direct = bySource.get(document.linkedEntityType+':'+document.linkedEntityId);
+        if (direct) {
+          document.linkedReferenceNo=direct;
+          document.linkedRecordType=document.linkedEntityType;
+          document.documentStatus='Attached';
+          document.receiptAttached=true;
+          if(document.linkedEntityType==='journal')document.linkedJournalReferenceNo=direct;
+        }
+      }
       delete document.uploadedById;
       delete document.createdById;
       delete document.resolvedById;

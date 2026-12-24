@@ -9,7 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { DocumentType, OcrStatus, Prisma } from '@prisma/client';
 import { put, del } from '@vercel/blob';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { mkdir, writeFile, unlink } from 'fs/promises';
 import { extname, resolve, join } from 'path';
 import { AccountingService } from '../accounting/accounting.service';
@@ -68,6 +68,7 @@ export class DocumentsService {
     businessId: string,
     file: Express.Multer.File,
     documentType: DocumentType = 'OTHER',
+    uploadId?:string,
   ) {
     const business = await this.businesses.getAccessibleBusiness(
       userId,
@@ -76,7 +77,21 @@ export class DocumentsService {
 
     this.assertFile(file);
 
-    return this.withStoredUpload(businessId, file, (fileUrl) => this.prisma.$transaction(async (tx) => {
+    if(uploadId!==undefined&&!/^[a-f0-9-]{36}$/i.test(uploadId))throw new BadRequestException('Invalid upload request.');
+    const auditId=uploadId?'upload:'+businessId+':'+userId+':'+uploadId:undefined;
+    const fingerprint=uploadId?createHash('sha256').update(JSON.stringify([file.originalname,file.mimetype,documentType])).update(file.buffer).digest('hex'):null;
+    const replay=async()=>{
+      if(!auditId)return null;
+      const row=await this.prisma.auditLog.findFirst({where:{id:auditId,businessId,userId,action:'DOCUMENT_UPLOADED'}});
+      if(!row)return null;
+      const details=row.afterJson as {fingerprint?:string;documentReference?:string};
+      if(!row.entityId||!details?.documentReference||details.fingerprint!==fingerprint)throw new BadRequestException('The original upload differs from this request.');
+      const prior=await this.prisma.document.findFirstOrThrow({where:{businessId,id:row.entityId},include:{ocrJobs:true}});
+      return {...prior,documentNo:details.documentReference};
+    };
+    const prior=await replay();if(prior)return prior;
+    try {
+    return await this.withStoredUpload(businessId, file, (fileUrl) => this.prisma.$transaction(async (tx) => {
       const document = await tx.document.create({
         data: this.uploadDocumentData(userId, businessId, file, documentType, fileUrl),
         include: { ocrJobs: true },
@@ -84,14 +99,14 @@ export class DocumentsService {
       const documentNo = await this.createDocumentReference(tx, document);
       await tx.auditLog.create({
         data: {
-          organizationId: business.organizationId,
+          id:auditId,organizationId: business.organizationId,
           businessId,
           userId,
           action: 'DOCUMENT_UPLOADED',
           entityType: 'Document',
           entityId: document.id,
           afterJson: {
-            documentReference: documentNo,
+            fingerprint,documentReference: documentNo,
             originalFilename: document.originalFilename,
             documentType: document.documentType,
             ocrStatus: document.ocrStatus,
@@ -100,6 +115,10 @@ export class DocumentsService {
       });
       return { ...document, documentNo };
     }));
+    }catch(error){
+      const saved=await replay();if(saved)return saved;
+      throw error;
+    }
   }
 
   async attachUploadToExpense(
