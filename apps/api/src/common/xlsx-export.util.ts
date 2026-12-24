@@ -5,6 +5,11 @@ export type XlsxValue = string | number | boolean | Date | null | undefined;
 export type XlsxRow = {
   values: XlsxValue[];
   style?: number;
+  /** Numbers are one-based worksheet rows. Only this controlled range can produce formulas. */
+  sumFromRow?: number;
+  sumColumns?: number[];
+  comparison?: boolean;
+  targetSheet?: string;
 };
 
 export type WorkbookSheet = {
@@ -31,6 +36,10 @@ const MIME_TYPE =
 
 export function buildWorkbookXlsxBase64(sheets: WorkbookSheet[]) {
   const normalizedSheets = normalizeSheets(sheets);
+  if (normalizedSheets.length>1) {
+    const first=normalizedSheets[0];
+    first.rows=[...first.rows, {values:[]},{values:['Contents'],style:1},...normalizedSheets.slice(1).map(sheet=>({values:[sheet.name],targetSheet:sheet.name,style:3}))];
+  }
 
   const files: ZipInputFile[] = [
     {
@@ -147,6 +156,7 @@ function workbookXml(sheets: WorkbookSheet[]) {
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
   xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>${sheetXml}</sheets>
+  <calcPr calcId="191029" fullCalcOnLoad="1"/>
 </workbook>`);
 }
 
@@ -210,7 +220,7 @@ function worksheetXml(sheet: WorkbookSheet) {
 
   const columns = Array.from({ length: maxColumns })
     .map((_, index) => {
-      const width = index === 0 ? 22 : index === 1 ? 36 : 18;
+      const width=Math.min(58, sheet.rows.reduce((w,r)=>Math.max(w,typeof r.values[index]==='string'?String(r.values[index]).length+3:0),index===0?25:index===1?32:18));
       return `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`;
     })
     .join('');
@@ -220,7 +230,14 @@ function worksheetXml(sheet: WorkbookSheet) {
       const rowNumber = rowIndex + 1;
 
       const cells = row.values
-        .map((value, colIndex) => cellXml(value, rowNumber, colIndex + 1, row.style))
+        .map((value, colIndex) => {
+          if (row.comparison&&colIndex===3&&typeof value==='number'&&Number.isFinite(value))return '<c r="D'+rowNumber+'" s="4"><f>ROUND(B'+rowNumber+'-C'+rowNumber+',2)</f><v>'+value+'</v></c>';
+          if (row.sumFromRow && Number.isInteger(row.sumFromRow) && row.sumFromRow>0 && row.sumFromRow<rowNumber && row.sumColumns?.includes(colIndex) && typeof value==='number' && Number.isFinite(value)){
+            const col=columnName(colIndex+1);
+            return '<c r="'+col+rowNumber+'" s="4"><f>ROUND(SUM('+col+row.sumFromRow+':'+col+(rowNumber-1)+'),2)</f><v>'+value+'</v></c>';
+          }
+          return cellXml(value,rowNumber,colIndex+1,typeof value==='number'&&(!row.style||row.style===3)?4:row.style);
+        })
         .filter(Boolean)
         .join('');
 
@@ -228,14 +245,20 @@ function worksheetXml(sheet: WorkbookSheet) {
     })
     .join('');
 
+  const links=sheet.rows.flatMap((row,i)=>row.targetSheet?['<hyperlink ref="A'+(i+1)+'" location="'+escapeXml("'"+row.targetSheet.replaceAll("'","''")+"'!A1")+'"/>']:[]).join('');
   return xmlDeclaration(`
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
   <sheetViews>
     <sheetView workbookViewId="0"/>
   </sheetViews>
   <sheetFormatPr defaultRowHeight="15"/>
   <cols>${columns}</cols>
   <sheetData>${rows}</sheetData>
+  ${links?'<hyperlinks>'+links+'</hyperlinks>':''}
+  <pageMargins left="0.3" right="0.3" top="0.6" bottom="0.55" header="0.25" footer="0.25"/>
+  <pageSetup paperSize="9" orientation="${maxColumns>6?'landscape':'portrait'}" fitToWidth="1" fitToHeight="0"/>
+  <headerFooter><oddFooter>&amp;LHisabDost&amp;R&amp;P / &amp;N</oddFooter></headerFooter>
 </worksheet>`);
 }
 

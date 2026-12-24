@@ -1,3 +1,4 @@
+import { ManagementReports, ReportsController } from './management-reports';
 import { CommercialNotesController, CommercialNotesService } from './commercial-notes';
 import { CommercialOrdersController, CommercialOrdersService } from './commercial-orders';
 import { InvoicesModule } from '../invoices/invoices.module';
@@ -50,6 +51,7 @@ import { ReportApprovalService } from './report-approval.service';
   ],
 
   controllers: [
+    ReportsController,
     CommercialNotesController,
     CommercialOrdersController,
     AccountingController,
@@ -62,6 +64,7 @@ import { ReportApprovalService } from './report-approval.service';
   ],
 
   providers: [
+    ManagementReports,
     CommercialNotesService,
     CommercialOrdersService,
     AccountingService,

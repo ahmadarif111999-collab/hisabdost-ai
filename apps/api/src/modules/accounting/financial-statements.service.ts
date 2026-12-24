@@ -207,8 +207,9 @@ export class FinancialStatementsService {
     const balances = await this.accountBalances(businessId, filters.startDate, filters.endDate);
     const unclosedProfit = balances.reduce((sum, row) => sum + (row.type === 'INCOME' ? row.closingBalance : row.type === 'EXPENSE' ? -row.closingBalance : 0), 0);
 
+    const overdrafts=balances.filter(row=>row.bank&&row.closingBalance<=-0.005);
     const assets = balances
-      .filter((row) => row.type === AccountType.ASSET)
+      .filter((row) => row.type === AccountType.ASSET && !overdrafts.includes(row))
       .filter((row) => filters.includeZeroBalances || Math.abs(row.closingBalance) >= 0.01)
       .map((row) => ({
         code: row.code,
@@ -229,6 +230,12 @@ export class FinancialStatementsService {
         signedBalance: row.closingBalance,
       }));
 
+    // Present each borrowing separately. No evidence of an offset arrangement
+    // or on-demand cash-management facility exists in the account master.
+    for (const row of overdrafts) liabilities.push({
+      code:row.code,account:'Bank overdraft · '+row.name,amount:-row.closingBalance,
+      side:normalBalanceLabel(AccountType.LIABILITY,-row.closingBalance),signedBalance:-row.closingBalance,
+    });
     const equity = balances
       .filter((row) => row.type === AccountType.EQUITY)
       .filter((row) => filters.includeZeroBalances || Math.abs(row.closingBalance) >= 0.01)
@@ -315,10 +322,16 @@ export class FinancialStatementsService {
     const cashAccounts = await this.cashAccounts(businessId);
     const cashAccountIds = new Set(cashAccounts.map((account) => account.id));
 
-    const openingCash = await this.balanceForAccountsBeforeDate(
-      Array.from(cashAccountIds),
-      filters.startDate,
-    );
+    const banks=cashAccounts.filter(a=>treasuryKind(cashAccounts,a.id)==='bank').map(a=>a.id);
+    const balances=await this.prisma.journalLine.groupBy({
+      by:['accountId'],_sum:{debit:true,credit:true},where:{
+        accountId:{in:[...cashAccountIds]},
+        journalEntry:{businessId,...balanceJournalFilter,entryDate:{lt:new Date(filters.startDate)}}
+      }
+    });
+    const opening=new Map<string,number>(balances.map(l=>[l.accountId,Number(l._sum.debit||0)-Number(l._sum.credit||0)]));
+    const borrowing=(book:Map<string,number>)=>banks.reduce((sum,id)=>sum+Math.max(0,-(book.get(id)||0)),0);
+    const openingCash=[...opening.values()].reduce((a,b)=>a+b,0)+borrowing(opening);
 
     const entries = await this.prisma.journalEntry.findMany({
       where: {
@@ -345,7 +358,15 @@ export class FinancialStatementsService {
       return a.id.localeCompare(b.id);
     });
 
-    const manualOpeningCash = entries.filter(entry => entry.sourceType === 'opening_balance')
+    const withOpenings=new Map(opening),closing=new Map(opening);
+    for(const entry of entries)for(const line of entry.lines){
+      if(!cashAccountIds.has(line.accountId))continue;
+      const value=Number(line.debit)-Number(line.credit);
+      closing.set(line.accountId,(closing.get(line.accountId)||0)+value);
+      if(entry.sourceType==='opening_balance')withOpenings.set(line.accountId,(withOpenings.get(line.accountId)||0)+value);
+    }
+    const creditChange=borrowing(closing)-borrowing(withOpenings);
+    const manualOpeningCash = borrowing(withOpenings)-borrowing(opening)+entries.filter(entry => entry.sourceType === 'opening_balance')
       .flatMap(entry => entry.lines).filter(line => cashAccountIds.has(line.accountId))
       .reduce((sum, line) => sum + Number(line.debit) - Number(line.credit), 0);
     const rows = entries.filter(entry => entry.sourceType !== 'opening_balance')
@@ -362,7 +383,7 @@ export class FinancialStatementsService {
 
         return {
           date: formatPakistanDate(entry.entryDate),
-          activity: entry.narration,
+          activity: (({customer_payment:'Customer receipt',supplier_payment:'Supplier payment',expense:'Operating expense',purchase:'Supplier purchase',contra_transfer:'Treasury transfer'} as Record<string,string>)[entry.sourceType] || 'Cash movement') + ' · ' + entry.narration,
           category: this.classifyCashFlow(entry.sourceType, nonCashAccounts),
           cashInflow: cashMovement > 0 ? cashMovement : 0,
           cashOutflow: cashMovement < 0 ? Math.abs(cashMovement) : 0,
@@ -371,6 +392,11 @@ export class FinancialStatementsService {
       })
       .filter(Boolean) as Record<string, any>[];
 
+    if(Math.abs(creditChange)>=0.005)rows.push({
+      activity:creditChange>0?'Increase in bank overdraft financing':'Repayment of bank overdraft financing',
+      category:'Financing',date:formatPakistanDate(filters.endDate),cashInflow:Math.max(creditChange,0),
+      cashOutflow:Math.max(-creditChange,0),netMovement:creditChange,
+    });
     const operatingRows = rows.filter((row) => row.category === 'Operating');
     const investingRows = rows.filter((row) => row.category === 'Investing');
     const financingRows = rows.filter((row) => row.category === 'Financing');
@@ -380,6 +406,8 @@ export class FinancialStatementsService {
     const financingNet = financingRows.reduce((sum, row) => sum + row.netMovement, 0);
     const netIncrease = operatingNet + investingNet + financingNet;
     const closingCash = openingCash + manualOpeningCash + netIncrease;
+    const controlCash=[...closing.values()].reduce((a,b)=>a+b,0)+borrowing(closing);
+    if(Math.abs(controlCash-closingCash)>=0.005)throw new Error('Cash movements do not reconcile with closing balances.');
 
     const columns: StatementColumn[] = [
       { key: 'date', label: 'Date' },
@@ -445,7 +473,6 @@ export class FinancialStatementsService {
     const accounts = await this.prisma.account.findMany({
       where: {
         businessId,
-        isActive: true,
         type: AccountType.EQUITY,
       },
       orderBy: {
@@ -456,9 +483,9 @@ export class FinancialStatementsService {
     const rows = [];
 
     for (const account of accounts) {
-      const opening = await this.balanceForAccountBeforeDate(account.id, account.type, filters.startDate);
+      const opening = await this.balanceForAccountBeforeDate(businessId,account.id, account.type, filters.startDate);
       const movement = await this.periodMovementForAccount(
-        account.id,
+        businessId,account.id,
         account.type,
         filters.startDate,
         filters.endDate,
@@ -537,7 +564,6 @@ export class FinancialStatementsService {
     const accounts = await this.prisma.account.findMany({
       where: {
         businessId,
-        isActive: true,
       },
       orderBy: {
         code: 'asc',
@@ -606,6 +632,11 @@ export class FinancialStatementsService {
       },
       {
         noteNo: '8',
+        title: 'Overdraft policy',
+        description:'Credit balances under bank head 1010 are presented separately as borrowings. Changes are financing flows. Review on-demand facilities integral to cash management and any offset rights with the firm.',
+      },
+      {
+        noteNo: '9',
         title: 'System limitation',
         description:
           'These are beta financial statements. Accountant review is required before sharing with clients, banks, tax authorities, or regulators.',
@@ -634,7 +665,6 @@ export class FinancialStatementsService {
     const accounts = await this.prisma.account.findMany({
       where: {
         businessId,
-        isActive: true,
       },
       orderBy: {
         code: 'asc',
@@ -649,7 +679,7 @@ export class FinancialStatementsService {
           businessId,
         },
         journalEntry: {
-          ...balanceJournalFilter,
+          businessId, ...balanceJournalFilter,
           entryDate: {
             lte: end,
           },
@@ -694,6 +724,7 @@ export class FinancialStatementsService {
         code: account.code,
         name: account.name,
         type: account.type,
+        bank: treasuryKind(accounts, account.id) === "bank",
         openingBalance,
         periodDebit,
         periodCredit,
@@ -787,7 +818,6 @@ export class FinancialStatementsService {
     const accounts = await this.prisma.account.findMany({
       where: {
         businessId,
-        isActive: true,
         type: AccountType.ASSET,
       },
       orderBy: {
@@ -805,37 +835,12 @@ export class FinancialStatementsService {
     );
   }
 
-  private async balanceForAccountsBeforeDate(accountIds: string[], date: string) {
-    if (!accountIds.length) return 0;
-
-    const lines = await this.prisma.journalLine.findMany({
-      where: {
-        accountId: {
-          in: accountIds,
-        },
-        journalEntry: {
-          ...balanceJournalFilter,
-          entryDate: {
-            lt: new Date(date),
-          },
-        },
-      },
-      include: {
-        account: true,
-      },
-    });
-
-    return lines.reduce((sum, line) => {
-      return sum + this.signedAmount(line.account.type, Number(line.debit || 0), Number(line.credit || 0));
-    }, 0);
-  }
-
-  private async balanceForAccountBeforeDate(accountId: string, type: AccountType, date: string) {
+  private async balanceForAccountBeforeDate(businessId: string,accountId: string, type: AccountType, date: string) {
     const lines = await this.prisma.journalLine.findMany({
       where: {
         accountId,
         journalEntry: {
-          ...balanceJournalFilter,
+          businessId,...balanceJournalFilter,
           entryDate: {
             lt: new Date(date),
           },
@@ -849,7 +854,7 @@ export class FinancialStatementsService {
   }
 
   private async periodMovementForAccount(
-    accountId: string,
+    businessId: string,accountId: string,
     type: AccountType,
     startDate: string,
     endDate: string,
@@ -858,7 +863,7 @@ export class FinancialStatementsService {
       where: {
         accountId,
         journalEntry: {
-          ...balanceJournalFilter,
+          businessId,...balanceJournalFilter,
           entryDate: {
             gte: new Date(startDate),
             lte: this.endOfDay(endDate),

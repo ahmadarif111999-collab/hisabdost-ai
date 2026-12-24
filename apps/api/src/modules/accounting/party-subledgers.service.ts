@@ -55,7 +55,7 @@ export function controlAccountIds(accounts: { id: string; code: string; type: st
 }
 function natural(kind: PartyKind, debit: Prisma.Decimal, credit: Prisma.Decimal) { return kind === 'customer' ? new D(debit.toFixed()).minus(credit.toFixed()) : new D(credit.toFixed()).minus(debit.toFixed()); }
 function total(values: Prisma.Decimal[]) { return values.reduce((a,b) => a.plus(b), zero()); }
-function ageBucket(due: string | null, asOf: Date) {
+export function ageBucket(due: string | null, asOf: Date) {
   if (!due) return 'unknown';
   const days = Math.floor((asOf.getTime() - dateOnly(due).getTime()) / dayMs);
   return days <= 0 ? 'current' : days <= 30 ? '1-30' : days <= 60 ? '31-60' : days <= 90 ? '61-90' : '90+';

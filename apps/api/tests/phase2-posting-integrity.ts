@@ -1,3 +1,6 @@
+import {ManagementReports} from '../src/modules/accounting/management-reports';
+import {ReportApprovalService} from '../src/modules/accounting/report-approval.service';
+import {ageBucket} from '../src/modules/accounting/party-subledgers.service';
 import {BillingService} from '../src/modules/firm/firm-billing';
 import {CopiesService} from '../src/modules/firm/copies';
 import {EvidenceService} from '../src/modules/documents/evidence';
@@ -799,6 +802,22 @@ async function main() {
     assert.deepEqual(immutable.slice(0,4),beforeLink.slice(0,4));
     assert.equal(beforeLink[4],immutable[4]+1);
     console.log('12B.2, 13 and 14 independent billing, private copies, supporting files and client book isolation passed.');
+    const boundaryDate=new Date(pakistanToday());
+    const bucketDays=[0,1,30,31,60,61,90,91].map(n=>ageBucket(new Date(+boundaryDate-n*86400000).toISOString().slice(0,10),boundaryDate));
+    assert.deepEqual(bucketDays,['current','1-30','1-30','31-60','31-60','61-90','61-90','90+']);
+    assert.equal(ageBucket(null,boundaryDate),'unknown');
+    const reportingAccess={...orderAccess,getUserAccessForBusiness:invoice12Access.getUserAccessForBusiness,getAccessibleBusiness:invoice12Access.getAccessibleBusiness} as BusinessesService;
+    const report15=new ManagementReports(prisma,reportingAccess,voucherSubledger,new ReportApprovalService(prisma,reportingAccess,{} as any,refs),refs);
+    const period15={from:pakistanToday(),to:pakistanToday()};
+    for(const kind of ['receivables','payables','ledger','centres'] as const){
+      const report=await report15.view(user.id,voucherBusiness.id,{kind,...period15});
+      assert.equal(report.businessId,voucherBusiness.id);
+      assert(report.report.tables[0].total);
+      const file=await report15.file(user.id,voucherBusiness.id,{kind,...period15,format:'xlsx'},false);
+      assert('contentBase64' in file && Buffer.from(file.contentBase64,'base64').subarray(0,2).toString()==='PK');
+    }
+    await assert.rejects(report15.view(user.id,voucherBusiness.id,{kind:'ledger',...period15,filter:foreign.id}),/Invalid account/);
+    console.log('15 and 16 boundary dates, balances, reporting isolation, spreadsheet file and reference checks passed.');
     await verifyIndividualAccess(prisma);
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }

@@ -1,0 +1,458 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useWorkspace } from "@/components/AppShell";
+import { ClientRequired } from "@/components/ClientRequired";
+import { Card, Button } from "@/components/Card";
+import { api, downloadBase64File, getBusinessId } from "@/lib/api";
+const names: Record<string, string> = {
+  receivables: "Receivable ageing",
+  payables: "Payable ageing",
+  ledger: "Account ledger",
+  centres: "Cost centres",
+  statements: "Comparative statements",
+};
+type Cell = string | number;
+type Table = {
+  title: string;
+  columns: string[];
+  rows: Cell[][];
+  total?: Cell[];
+  note?: string;
+};
+type Result = {
+  businessId: string;
+  direct: boolean;
+  firm: boolean;
+  options: { id: string; label: string }[];
+  report: {
+    company: string;
+    currency: string;
+    period: string;
+    tables: Table[];
+  };
+};
+type Filters = {
+  kind: string;
+  from: string;
+  to: string;
+  filter: string;
+  basis: string;
+};
+type RequestRow = {
+  id: string;
+  reference: string;
+  format: string;
+  requestedBy?: { name: string };
+  status: string;
+  filtersJson: Filters & { label: string };
+};
+type FileResult = {
+  filename: string;
+  reference: string;
+  mimeType: string;
+  contentBase64: string;
+};
+const field =
+  "mt-1 block w-full rounded-md border border-slate-300 bg-white p-2";
+const link = "font-medium text-emerald-800 underline";
+const number = new Intl.NumberFormat("en-PK", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+export default function Page() {
+  const { businessId } = useWorkspace(),
+    { view } = useParams<{ view: string }>();
+  return (
+    <ClientRequired>
+      {Object.hasOwn(names, view) ? (
+        <Workspace key={businessId + view} company={businessId} kind={view} />
+      ) : (
+        <Link href="/reports">Report builder</Link>
+      )}
+    </ClientRequired>
+  );
+}
+function Workspace({ company, kind }: { company: string; kind: string }) {
+  const { selectedBusiness } = useWorkspace();
+  const today = new Date(Date.now() + 18000000).toISOString().slice(0, 10);
+  const month = String(selectedBusiness?.fiscalYearStartMonth || 7).padStart(
+      2,
+      "0",
+    ),
+    day = String(selectedBusiness?.fiscalYearStartDay || 1).padStart(2, "0");
+  const start =
+    String(
+      Number(today.slice(0, 4)) - (today.slice(5) < month + "-" + day ? 1 : 0),
+    ) +
+    "-" +
+    month +
+    "-" +
+    day;
+  const [input, setInput] = useState<Filters>({
+      kind,
+      from: start,
+      to: today,
+      filter: "",
+      basis: "ifrs",
+    }),
+    [applied, setApplied] = useState<Filters>(),
+    [data, setData] = useState<Result>(),
+    [requests, setRequests] = useState<RequestRow[]>([]);
+  const [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [busy, setBusy] = useState(false),
+    [format, setFormat] = useState("xlsx");
+  const lock = useRef(false);
+  const base = "/analysis/businesses/" + company,
+    aged = ["receivables", "payables"].includes(kind);
+  const title = aged ? "Party" : kind === "centres" ? "Cost centre" : "Account";
+  const dirty = JSON.stringify(input) !== JSON.stringify(applied);
+  async function run(
+    action: "view" | "request" | "export" | "approved" | "rejected",
+    row?: RequestRow,
+  ) {
+    if (lock.current || getBusinessId() !== company) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const post = (body: object) => ({
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    try {
+      if (action === "view") {
+        const r = await api<Result>(base + "/view", post(input));
+        if (getBusinessId() !== company || r.businessId !== company) return;
+        setData(r);
+        setApplied(input);
+      } else if (action === "request" || action === "export") {
+        const r = await api<FileResult>(
+          base + "/" + action,
+          post(
+            row
+              ? { ...row.filtersJson, format: row.format, approval: row.id }
+              : { ...applied, format },
+          ),
+        );
+        if (getBusinessId() !== company) return;
+        if (action === "export")
+          downloadBase64File(r.filename, r.mimeType, r.contentBase64);
+        setNotice(
+          (action === "request" ? "Requested " : "Exported ") + r.reference,
+        );
+      } else if (row) {
+        if (
+          !confirm(
+            (action === "approved" ? "Approve " : "Reject ") +
+              row.reference +
+              " · " +
+              row.format.toUpperCase() +
+              " · " +
+              row.filtersJson.label +
+              "?",
+          )
+        )
+          return;
+        await api(
+          "/accounting/businesses/" +
+            company +
+            "/reporting/export-requests/" +
+            row.id +
+            "/decision",
+          post({ decision: action }),
+        );
+        setNotice(row.reference + " " + action);
+      }
+      const list = await api<RequestRow[]>(base + "/requests");
+      if (getBusinessId() === company)
+        setRequests(list.filter((r) => r.filtersJson.kind === kind));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Report unavailable.");
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+  useEffect(() => {
+    void run("view");
+  }, []);
+  function render(v: Cell, col: string) {
+    if (typeof v === "number") return number.format(v);
+    if ((col === "Journal" || col === "Reference") && /^JE-\d{4}-\d+$/.test(v))
+      return (
+        <Link className={link} href={"/journals/reference/" + v}>
+          {v}
+        </Link>
+      );
+    if (col === "Reference" && /^(INV|PUR|EXP)-\d{4}-\d+$/.test(v))
+      return (
+        <Link
+          className={link}
+          href={
+            "/" +
+            (v.startsWith("INV")
+              ? "invoices"
+              : v.startsWith("PUR")
+                ? "purchases"
+                : "expenses") +
+            "/reference/" +
+            v +
+            "?company=" +
+            company
+          }
+        >
+          {v}
+        </Link>
+      );
+    return v;
+  }
+  return (
+    <div className="space-y-4 text-sm">
+      <header>
+        <p className="text-xs font-semibold uppercase tracking-widest text-emerald-800">
+          Reporting · {selectedBusiness?.name}
+        </p>
+        <h1 className="my-2 text-2xl font-semibold">{names[kind]}</h1>
+        <nav className="flex flex-wrap gap-4 print:hidden">
+          {Object.keys(names).map((n) => (
+            <Link
+              key={n}
+              href={"/reports/" + n}
+              className={
+                n === kind
+                  ? "border-b-2 border-emerald-700 font-semibold"
+                  : "text-slate-600"
+              }
+            >
+              {names[n]}
+            </Link>
+          ))}
+        </nav>
+      </header>
+      <Card>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run("view");
+          }}
+        >
+          <fieldset className="flex flex-wrap items-end gap-3" disabled={busy}>
+            {!aged && (
+              <label>
+                From
+                <input
+                  className={field}
+                  required
+                  type="date"
+                  max={input.to}
+                  value={input.from}
+                  onChange={(e) => setInput({ ...input, from: e.target.value })}
+                />
+              </label>
+            )}
+            <label>
+              {aged ? "As of" : "Through"}
+              <input
+                className={field}
+                required
+                type="date"
+                max={today}
+                value={input.to}
+                onChange={(e) => setInput({ ...input, to: e.target.value })}
+              />
+            </label>
+            {kind === "statements" ? (
+              <label>
+                Presentation
+                <select
+                  className={field}
+                  value={input.basis}
+                  onChange={(e) =>
+                    setInput({ ...input, basis: e.target.value })
+                  }
+                >
+                  <option value="ifrs">IFRS-style with notes</option>
+                  <option value="management">Management review</option>
+                </select>
+              </label>
+            ) : (
+              <label className="min-w-0 flex-1">
+                {title}
+                <select
+                  className={field}
+                  value={input.filter}
+                  onChange={(e) =>
+                    setInput({ ...input, filter: e.target.value })
+                  }
+                >
+                  <option value="">All</option>
+                  {data?.options.map((o) => (
+                    <option value={o.id} key={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <Button type="submit">Run report</Button>
+          </fieldset>
+        </form>
+      </Card>
+      {error && (
+        <p role="alert" className="rounded bg-red-50 p-3 text-red-800">
+          {error}
+        </p>
+      )}
+      {busy && <p role="status">Checking report…</p>}
+      {notice && (
+        <p role="status" className="rounded bg-emerald-50 p-3 text-emerald-800">
+          {notice}
+        </p>
+      )}
+      {dirty && data && <p>Run the report to apply these filters.</p>}
+      {data && !dirty && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              {data.report.company} · {data.report.period} ·{" "}
+              {data.report.currency}
+            </span>
+            <div className="flex flex-wrap items-center gap-3 print:hidden">
+              <select
+                className="rounded border p-2"
+                aria-label="Export format"
+                value={format}
+                onChange={(e) => setFormat(e.target.value)}
+              >
+                {["xlsx", "csv", "pdf"].map((f) => (
+                  <option value={f} key={f}>
+                    {f.toUpperCase()}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => run(data.direct ? "export" : "request")}
+              >
+                {data.direct ? "Download report" : "Request export"}
+              </Button>
+              <Link href="/export-history" className={link}>
+                Export history
+              </Link>
+            </div>
+          </div>
+          {data.report.tables.map((t) => (
+            <section
+              key={t.title}
+              className="min-w-0 overflow-hidden rounded-lg border bg-white"
+            >
+              <h2 className="border-b p-4 font-semibold">{t.title}</h2>
+              <div className="max-h-[65vh] overflow-auto">
+                <table className="w-full text-left text-sm tabular-nums">
+                  <thead className="sticky top-0 bg-slate-100">
+                    <tr>
+                      {t.columns.map((c) => (
+                        <th
+                          className="whitespace-nowrap px-3 py-2 font-medium"
+                          key={c}
+                        >
+                          {c}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {t.rows.map((r, i) => (
+                      <tr key={i} className="border-t hover:bg-slate-50">
+                        {r.map((v, j) => (
+                          <td
+                            className={
+                              "min-w-20 max-w-sm break-words px-3 py-2 " +
+                              (typeof v === "number"
+                                ? "whitespace-nowrap text-right"
+                                : "")
+                            }
+                            key={j}
+                          >
+                            {render(v, t.columns[j])}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                  {t.total && (
+                    <tfoot className="sticky bottom-0 bg-emerald-50 font-semibold">
+                      <tr>
+                        {t.total.map((v, i) => (
+                          <td
+                            key={i}
+                            className={
+                              "px-3 py-2 " +
+                              (typeof v === "number" ? "text-right" : "")
+                            }
+                          >
+                            {render(v, t.columns[i])}
+                          </td>
+                        ))}
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+                {!t.rows.length && (
+                  <p className="p-4 text-slate-500">No matching entries.</p>
+                )}
+              </div>
+              {t.note && (
+                <p className="border-t p-3 text-xs text-slate-600">{t.note}</p>
+              )}
+            </section>
+          ))}
+        </>
+      )}
+      {requests.length > 0 && (
+        <Card>
+          <h2 className="font-semibold">Export approvals</h2>
+          {requests.map((r) => (
+            <div className="mt-3 flex flex-wrap gap-3 border-t pt-3" key={r.id}>
+              <span>
+                {r.reference} · {r.requestedBy?.name} · {r.format.toUpperCase()}{" "}
+                · {r.filtersJson.label} · {r.filtersJson.basis} · {r.status}
+              </span>
+              {data?.firm && r.status === "pending" && (
+                <>
+                  <button
+                    disabled={busy}
+                    className={link}
+                    onClick={() => run("approved", r)}
+                  >
+                    Approve
+                  </button>
+                  <button
+                    disabled={busy}
+                    className={link}
+                    onClick={() => run("rejected", r)}
+                  >
+                    Reject
+                  </button>
+                </>
+              )}
+              {!data?.firm && r.status === "approved" && (
+                <button
+                  disabled={busy}
+                  className={link}
+                  onClick={() => run("export", r)}
+                >
+                  Download approved file
+                </button>
+              )}
+            </div>
+          ))}
+        </Card>
+      )}
+    </div>
+  );
+}
