@@ -2,7 +2,8 @@ import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../../prisma/prisma.service';
-import { LoginDto, RegisterDto } from './dto/auth.dto';
+import { validRecoveryCode } from './recovery';
+import { RecoverDto, LoginDto, RegisterDto } from './dto/auth.dto';
 
 const PROBIZ_FIRM = {
   name: 'ProBiz Consultants',
@@ -63,6 +64,30 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
     return this.authPayload(user.id, user.passwordHash);
+  }
+
+  async recover(dto: RecoverDto) {
+    if (dto.password.length < 12 || Buffer.byteLength(dto.password) > 72) {
+      throw new BadRequestException('Use at least 12 characters and at most 72 bytes.');
+    }
+    const user = await this.prisma.user.findUnique({ where: { email: normalizeEmail(dto.email) } });
+    const invalid = () => new UnauthorizedException('Invalid or expired recovery code.');
+    if (!user || !validRecoveryCode(user, dto.code.trim())) throw invalid();
+    if (await bcrypt.compare(dto.password, user.passwordHash)) {
+      throw new BadRequestException('Choose a different password.');
+    }
+    const passwordHash = await bcrypt.hash(dto.password, 12);
+    // Compare the original hash in the update so simultaneous requests cannot both succeed.
+    await this.prisma.$transaction(async tx => {
+      const result = await tx.user.updateMany({
+        where: {id:user.id, email:user.email, passwordHash:user.passwordHash}, data: {passwordHash},
+      });
+      if (result.count !== 1) throw invalid();
+      await tx.auditLog.create({ data: {
+        userId: user.id, action: 'INDIVIDUAL_ACCOUNT_RECOVERY', entityType: 'User', entityId: user.id,
+      } });
+    });
+    return {ok:true};
   }
 
   async me(userId: string) {

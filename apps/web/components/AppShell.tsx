@@ -46,7 +46,7 @@ export function AppShell({ children }: { children: ReactNode }) { return <>{chil
 export function ApplicationLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   // Login and the initial redirect must never inherit the authenticated chrome.
-  if (pathname === '/' || pathname === '/login') return <>{children}</>;
+  if (pathname === '/' || pathname === '/login' || pathname === '/recover') return <>{children}</>;
   return <PersistentWorkspace>{children}</PersistentWorkspace>;
 }
 

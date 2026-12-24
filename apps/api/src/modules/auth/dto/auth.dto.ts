@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
+import { MaxLength, IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
 
 export class RegisterDto {
   @IsString()
@@ -22,4 +22,10 @@ export class LoginDto {
 
   @IsString()
   password!: string;
+}
+
+export class RecoverDto extends LoginDto {
+  @IsString()
+  @MaxLength(1024)
+  code!: string;
 }
