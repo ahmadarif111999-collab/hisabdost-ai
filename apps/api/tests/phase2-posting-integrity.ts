@@ -565,6 +565,12 @@ async function main() {
     assert(invoice12Entry.lines.some(l=>l.accountId===invoice12Tax.id&&l.credit.eq(18)));
     assert.equal(invoice12Entry.lines.reduce((n,l)=>n+Number(l.debit)-Number(l.credit),0),0);
     assert.match(invoice12Pair[0].journalReference,/^JE-/);
+    await prisma.customer.update({where:{id:voucherCustomer.id},data:{name:'Changed after issue',address:'Changed address'}});
+    const fixedContact=await invoice12Service.detail(user.id,voucherBusiness.id,invoice12Row.invoiceNumber);
+    assert.equal(fixedContact.contactSource,'posting');
+    assert.equal(fixedContact.customer?.name,voucherCustomer.name);
+    assert.equal(fixedContact.customer?.address,voucherCustomer.address);
+    await prisma.customer.update({where:{id:voucherCustomer.id},data:{name:voucherCustomer.name,address:voucherCustomer.address}});
     const invoice12Statement=await voucherSubledger.read(user.id,voucherBusiness.id,'customer',voucherCustomer.id,pakistanToday());
     assert.equal(invoice12Statement.reconciliation.partyBalance,'323');
     assert.equal(invoice12Statement.reconciliation.unexplainedDifference,'0');
