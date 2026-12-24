@@ -1256,7 +1256,7 @@ export class PeriodsService {
         id: period.id,
         label: period.label,
         startDate: formatPakistanDate(period.startDate),
-        endDate: formatPakistanDate(period.endDate),
+        endDate: this.displayPeriodEnd(period.endDate),
       },
       totalIncome,
       totalExpense,
@@ -1670,6 +1670,12 @@ export class PeriodsService {
     return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   }
 
+  private displayPeriodEnd(value: Date | string) {
+    // Periods end at 23:59:59.999 UTC. Format the inclusive book date,
+    // keeping the original instant for posting checks and date comparisons.
+    return formatPakistanDate(this.startOfUtcDate(new Date(value)));
+  }
+
   private serializePeriod(period: any) {
     return {
       id: period.id,
@@ -1677,7 +1683,7 @@ export class PeriodsService {
       startDate: period.startDate,
       endDate: period.endDate,
       startDateDisplay: formatPakistanDate(period.startDate),
-      endDateDisplay: formatPakistanDate(period.endDate),
+      endDateDisplay: this.displayPeriodEnd(period.endDate),
       status: period.status,
       autoClosedAtDisplay: period.autoClosedAt ? formatPakistanDateTime(period.autoClosedAt) : null,
       closedAtDisplay: period.closedAt ? formatPakistanDateTime(period.closedAt) : null,

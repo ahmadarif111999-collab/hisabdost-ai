@@ -1,4 +1,5 @@
 import { verifyAssistant } from './phase2-workspace';
+import { formatPakistanDate } from '../src/common/accounting-format.util';
 import {ManagementReports} from '../src/modules/accounting/management-reports';
 import {ReportApprovalService} from '../src/modules/accounting/report-approval.service';
 import {ageBucket} from '../src/modules/accounting/party-subledgers.service';
@@ -25,6 +26,7 @@ import { executePosting, journalAmounts } from '../src/common/accounting-posting
 import { AccountingService } from '../src/modules/accounting/accounting.service';
 import { InvoicesService } from '../src/modules/invoices/invoices.service';
 import { ReferenceNumbersService } from '../src/modules/reference-numbers/reference-numbers.service';
+import { ReferencePresentationService } from '../src/modules/reference-numbers/reference-presentation.service';
 import { BusinessesService } from '../src/modules/businesses/businesses.service';
 import { PeriodsService } from '../src/modules/periods/periods.service';
 
@@ -140,6 +142,9 @@ async function main() {
     const previousMonth = now.getUTCMonth() === 0 ? 12 : now.getUTCMonth();
     const corrected = await fiscal.updateFiscalCalendar(user.id, fiscalBusiness.id, { fiscalYearStartMonth: previousMonth, fiscalYearStartDay: 1 });
     assert.equal(corrected.currentPeriod.id, original.id);
+    const storedEnd = (await prisma.accountingPeriod.findUniqueOrThrow({where:{id:original.id}})).endDate;
+    assert.equal(storedEnd.getUTCHours(), 23);
+    assert.equal(corrected.currentPeriod.endDateDisplay, formatPakistanDate(storedEnd.toISOString().slice(0,10)));
     assert.equal(await prisma.accountingPeriod.count({ where: { businessId: fiscalBusiness.id } }), 1);
     assert.equal((await prisma.journalEntry.findUniqueOrThrow({ where: { id: linked.id } })).accountingPeriodId, original.id);
     const historical = await fiscal.createHistoricalPeriod(user.id, fiscalBusiness.id, now.getUTCFullYear() - 3);
@@ -690,6 +695,25 @@ async function main() {
     assert.equal(await voucherCount(),commercial12Before+3);
     const commercial12Recent=await commercial12Service.recent(user.id,voucherBusiness.id,'purchase');
     assert(commercial12Recent.some(r=>r.referenceNo===commercial12Pair[0].referenceNo));
+    const presentation = new ReferencePresentationService(prisma, refs);
+    const missingReport = await presentation.decorateReportPreview(
+      voucherBusiness.id, {reportType:'missing-documents'}, {},
+    );
+    const missingBills = missingReport.sections.find((s: {title:string}) => s.title === 'Purchase Register');
+    assert.equal(missingBills.rows.length, 1);
+    assert.notEqual(missingBills.rows[0].Reference, commercial12Pair[0].referenceNo);
+    assert.deepEqual(missingBills.totals, {Count:1, Amount:248, Tax:18});
+    const allBills = await presentation.decorateReportPreview(
+      voucherBusiness.id, {reportType:'purchases'}, {},
+    );
+    assert.deepEqual(allBills.sections[0].totals, {Count:2, Amount:496, Tax:36});
+    const emptyReport = await presentation.decorateReportPreview(
+      voucherBusiness.id, {reportType:'missing-documents',endDate:'1999-12-31'}, {},
+    );
+    for (const section of emptyReport.sections) {
+      assert.deepEqual(section.rows, []);
+      assert.deepEqual(section.totals, {Count:0, Amount:0, Tax:0});
+    }
     await prisma.accountingPeriod.update({where:{id:voucherPeriod.id},data:{status:'FINAL_CLOSED'}});
     await assert.rejects(commercial12Service.create(user.id,voucherBusiness.id,commercial12Fresh),/no longer open/);
     assert.equal((await commercial12Service.create(user.id,voucherBusiness.id,commercial12Dto)).id,commercial12Bill.id);
