@@ -1,5 +1,6 @@
 'use client';
 
+import {Commands} from './Commands';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -11,8 +12,8 @@ type Business = {
   fiscalYearStartMonth?: number;
   fiscalYearStartDay?: number;
 };
-type Session = { name?: string; memberships?: Array<{ organization?: { type?: string; name?: string } }> };
-type Workspace = { businesses: Business[]; businessId: string; selectedBusiness?: Business; firmAccess: boolean };
+type Session = { id?:string;name?: string; memberships?: Array<{ organization?: { type?: string; name?: string } }> };
+type Workspace = { userId:string; businesses: Business[]; businessId: string; selectedBusiness?: Business; firmAccess: boolean };
 type Item = { label: string; href: string };
 type Group = { title: string; items: Item[] };
 const item = (label: string, href: string): Item => ({ label, href });
@@ -191,7 +192,7 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
   const fiscalLabel = fiscalMonth && fiscalMonth >= 1 && fiscalMonth <= 12 && fiscalDay
     ? `FY starts ${fiscalDay} ${new Date(Date.UTC(2000, fiscalMonth - 1, 1)).toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })}` : 'Accounting periods';
   return (
-    <WorkspaceContext.Provider value={{ businesses, businessId: selected, selectedBusiness, firmAccess }}>
+    <WorkspaceContext.Provider value={{ userId:session?.id||'', businesses, businessId: selected, selectedBusiness, firmAccess }}>
       <div className="hd-workspace min-h-screen text-slate-900">
         <header className="sticky top-0 z-40 border-b border-slate-200 bg-white shadow-sm">
           <div className="hd-command flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 text-white lg:px-7">
@@ -213,7 +214,8 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
               {selectedBusiness && !firmMode && <Link href="/periods" title="Configured fiscal calendar; reports retain their own date filters" className="shrink-0 rounded border border-white/20 px-3 py-2 text-xs text-slate-100 hover:bg-white/10">{fiscalLabel}</Link>}
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-3 text-sm">
-              {selected && <Link href="/chat" className="font-semibold text-emerald-200 hover:text-white">AI Assistant</Link>}
+              <Commands key={selected+pathname} company={selected} firm={firmMode} routes={groups.flatMap(g=>g.items)}/>
+              {selected && <Link href={'/chat?from='+encodeURIComponent(groups.find(g=>g.items.some(i=>matches(i.href)))?.title||'Accounting')} className="font-semibold text-emerald-200 hover:text-white">AI Assistant</Link>}
               <span className="hidden max-w-[8rem] truncate text-slate-300 xl:inline" title={session?.name}>{session?.name}</span>
               <button type="button" onClick={logout} className="rounded border border-white/20 px-3 py-2 text-xs hover:bg-white/10">Sign out</button>
             </div>
