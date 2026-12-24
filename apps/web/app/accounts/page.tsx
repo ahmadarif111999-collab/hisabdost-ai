@@ -281,7 +281,7 @@ export default function AccountsPage() {
             <Metric label="Tax / review heads" value={String(taxHeadsCount)} />
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
             <Card>
               <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
                 <div>
@@ -296,7 +296,7 @@ export default function AccountsPage() {
                 </span>
               </div>
 
-              <div className="mt-5 grid gap-3 md:grid-cols-[1.4fr_0.8fr_auto] md:items-center">
+              <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_auto] md:items-center">
                 <Input
                   placeholder="Search by code, name, description..."
                   value={search}

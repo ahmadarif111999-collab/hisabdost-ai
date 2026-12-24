@@ -609,6 +609,7 @@ export class ReferencePresentationService {
     dto: AnyRecord,
     preview: AnyRecord,
     kind: 'expense' | 'purchase',
+    missingOnly = false,
   ) {
     const { start, end } = this.dateRange(dto);
     const allEntries: AnyRecord[] = await (this.prisma as any).journalEntry.findMany({
@@ -671,16 +672,23 @@ export class ReferencePresentationService {
       })),
     );
 
-    const rows = entries.map((entry) => {
+    // Filter before aggregation. A manual resolution closes a missing item
+    // without claiming a receipt was attached.
+    const included = missingOnly
+      ? entries.filter((entry) => !linkedDocuments.has(entry.sourceId))
+      : entries;
+    const rows = included.map((entry) => {
       const expense = expenseMap.get(entry.sourceId) || {};
       const document = linkedDocuments.get(expense.id);
       const vendorId = expense.vendorId || expense.supplierId;
       const accountId = expense.categoryAccountId || expense.expenseAccountId || expense.accountId;
       const createdBy = this.cleanPerson(users.get(entry.createdById));
       const approvedBy = this.cleanPerson(users.get(entry.approvedById));
-      const documentStatus = document
-        ? document.status || 'Attached'
-        : expense.documentStatus || 'Missing';
+      const manualResolution =
+        document?.fileType === 'application/x-hisabdost-manual-resolution';
+      const documentStatus = manualResolution
+        ? 'Resolved manually'
+        : document ? 'Attached' : 'Missing';
 
       return {
         Reference: entityReferences[expense.id] || 'Not assigned',
@@ -709,7 +717,7 @@ export class ReferencePresentationService {
           expense.taxAmount ?? expense.salesTaxAmount ?? expense.tax,
         ),
         'Document Status': documentStatus,
-        'Receipt Attached': document ? 'Yes' : 'No',
+        'Receipt Attached': document && !manualResolution ? 'Yes' : 'No',
         'Document Reference': document
           ? documentReferences[document.id] || 'Not assigned'
           : 'Missing',
@@ -721,14 +729,16 @@ export class ReferencePresentationService {
       };
     });
     const title = kind === 'expense' ? 'Expense Register' : 'Purchase Register';
+    const sum = (key: 'Amount' | 'Tax') =>
+      rows.reduce((total, row) => total.plus(row[key]), new Prisma.Decimal(0)).toNumber();
     const section: ReportSection = {
       title,
       columns: rows.length ? Object.keys(rows[0]) : this.registerColumns(),
       rows,
       totals: {
         Count: rows.length,
-        Amount: rows.reduce((sum, row) => sum + this.numberValue(row.Amount), 0),
-        Tax: rows.reduce((sum, row) => sum + this.numberValue(row.Tax), 0),
+        Amount: sum('Amount'),
+        Tax: sum('Tax'),
       },
     };
 
@@ -1028,22 +1038,19 @@ export class ReferencePresentationService {
       dto,
       preview,
       'expense',
+      true,
     );
     const purchasePreview = await this.replaceExpenseOrPurchaseSection(
       businessId,
       dto,
       preview,
       'purchase',
+      true,
     );
     const sections = [
       ...(expensePreview.sections || []),
       ...(purchasePreview.sections || []),
-    ].map((section: ReportSection) => ({
-      ...section,
-      rows: (section.rows || []).filter(
-        (row: AnyRecord) => row['Receipt Attached'] !== 'Yes',
-      ),
-    }));
+    ];
 
     return {
       ...preview,

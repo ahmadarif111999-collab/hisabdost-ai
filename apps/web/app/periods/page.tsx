@@ -376,7 +376,7 @@ export default function PeriodsPage() {
                 />
               </div>
 
-              <div className="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
                 <div className="space-y-6">
                   <Card>
                     <h2 className="text-xl font-bold text-slate-900">Fiscal calendar</h2>
@@ -445,7 +445,7 @@ export default function PeriodsPage() {
                       profit/loss closed into equity/capital.
                     </p>
 
-                    <div className="mt-4 grid gap-3">
+                    <div className="mt-4 grid grid-cols-1 gap-3">
                       <Metric label="Rows" value={String(data.openingSummary.count)} />
                       <Metric label="Opening debit" value={money(data.openingSummary.totalDebit)} />
                       <Metric label="Opening credit" value={money(data.openingSummary.totalCredit)} />
@@ -459,7 +459,7 @@ export default function PeriodsPage() {
                     Run year-end close before final close. Reopening and final close are Ahmad-only.
                   </p>
 
-                  <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200">
+                  <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200" tabIndex={0} role="region" aria-label="Period dates and actions">
                     <table className="w-full text-left text-sm">
                       <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                         <tr>

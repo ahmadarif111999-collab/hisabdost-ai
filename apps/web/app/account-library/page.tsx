@@ -286,7 +286,7 @@ export default function AccountLibraryPage() {
           <Metric label="Account types" value="5" />
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-[1.45fr_1fr]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
           <Card>
             <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
               <div>
@@ -307,7 +307,7 @@ export default function AccountLibraryPage() {
               </button>
             </div>
 
-            <div className="mt-5 grid gap-3 md:grid-cols-[1.4fr_0.8fr_auto] md:items-center">
+            <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_auto] md:items-center">
               <Input
                 placeholder="Search by code, name, description..."
                 value={search}
@@ -340,7 +340,7 @@ export default function AccountLibraryPage() {
                     {group.type}
                   </h3>
 
-                  <div className="overflow-hidden rounded-2xl border border-slate-200">
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200" tabIndex={0} role="region" aria-label="Account templates">
                     <table className="w-full text-left text-sm">
                       <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                         <tr>
