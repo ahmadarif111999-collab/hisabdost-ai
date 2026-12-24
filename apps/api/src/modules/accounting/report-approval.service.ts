@@ -715,6 +715,8 @@ export class ReportApprovalService {
         access.firmMembership,
       );
 
+    if(request.reportType.startsWith('analysis-'))throw new BadRequestException('Open the reporting workspace to use this approval with its original filters.');
+
     if (
       !isFirmUser &&
       request.requestedById !==
@@ -970,7 +972,7 @@ export class ReportApprovalService {
     };
   }
 
-  private canDirectExport(
+  canDirectExport(
     access: any,
     permission: any,
   ) {
