@@ -8,6 +8,8 @@ const API_URL = (
   DEFAULT_API_URL
 ).replace(/\/$/, '');
 
+export const isProductionApi = API_URL === 'https://hisabdost-api.vercel.app';
+
 const TOKEN_KEY = 'pakbooks_token';
 const BUSINESS_KEY = 'pakbooks_business_id';
 
@@ -137,6 +139,10 @@ export async function api<T>(
   // A refused sign-in has no authenticated session to expire. Ignore stale 401s
   // from requests started under an older session.
   if (response.status === 401 && skipAuth && path === '/auth/login') {
+    const error = await response.json().catch(() => null);
+    if (error?.message !== 'Invalid email or password') {
+      throw new Error('The sign-in service refused this request. Use the official partner login or contact the firm administrator.');
+    }
     throw new Error('Invalid email or password. Check your details and try again.');
   }
   if (response.status === 401 && !skipAuth && token && token === getToken()) {

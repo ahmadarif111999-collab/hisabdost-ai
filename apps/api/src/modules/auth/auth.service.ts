@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../../prisma/prisma.service';
+import { matchingIdentities } from './identity';
 import { validRecoveryCode } from './recovery';
 import { RecoverDto, LoginDto, RegisterDto } from './dto/auth.dto';
 
@@ -26,9 +27,7 @@ export class AuthService {
 
   async register(dto: RegisterDto) {
     const email = normalizeEmail(dto.email);
-    const existing = await this.prisma.user.findUnique({
-      where: { email },
-    });
+    const [existing] = await matchingIdentities(this.prisma, email);
 
     if (existing) {
       throw new BadRequestException('Email is already registered. Please login instead.');
@@ -52,11 +51,8 @@ export class AuthService {
   async login(dto: LoginDto) {
     const email = normalizeEmail(dto.email);
 
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-    });
-
-    if (!user) {
+    const [user, duplicate] = await matchingIdentities(this.prisma, email);
+    if (!user || duplicate) {
       throw new UnauthorizedException('Invalid email or password');
     }
 
@@ -70,9 +66,9 @@ export class AuthService {
     if (dto.password.length < 12 || Buffer.byteLength(dto.password) > 72) {
       throw new BadRequestException('Use at least 12 characters and at most 72 bytes.');
     }
-    const user = await this.prisma.user.findUnique({ where: { email: normalizeEmail(dto.email) } });
+    const [user, duplicate] = await matchingIdentities(this.prisma, normalizeEmail(dto.email));
     const invalid = () => new UnauthorizedException('Invalid or expired recovery code.');
-    if (!user || !validRecoveryCode(user, dto.code.trim())) throw invalid();
+    if (!user || duplicate || !validRecoveryCode(user, dto.code.trim())) throw invalid();
     if (await bcrypt.compare(dto.password, user.passwordHash)) {
       throw new BadRequestException('Choose a different password.');
     }
