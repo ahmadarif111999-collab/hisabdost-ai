@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { partnerDigest } from '../src/modules/auth/partner-recovery';
+import { randomBytes,randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { issueRecoveryCode, validRecoveryCode } from '../src/modules/auth/recovery';
@@ -50,5 +51,22 @@ export async function verifyIndividualAccess(prisma: PrismaService) {
   assert.equal((await auth.login({email,password:newPassword})).firm,null);
   assert.equal((await prisma.organizationMember.findUniqueOrThrow({where:{id:member.id}})).status,'inactive');
   assert.equal(await prisma.auditLog.count({where:{userId:user.id,action:'INDIVIDUAL_ACCOUNT_RECOVERY'}}),1);
+  const secret='HD1-'+randomBytes(32).toString('base64url');
+  const current=await prisma.user.findUniqueOrThrow({where:{id:user.id}});
+  const addCode=(start:number)=>prisma.$executeRaw`INSERT INTO "PartnerRecovery" ("userId","memberId",digest,version,"issuedAt","expiresAt") VALUES (${user.id},${member.id},${partnerDigest(secret)},${current.updatedAt}::timestamptz AT TIME ZONE 'UTC',${new Date(start)}::timestamptz AT TIME ZONE 'UTC',${new Date(start+900000)}::timestamptz AT TIME ZONE 'UTC') ON CONFLICT ("userId") DO UPDATE SET "issuedAt"=excluded."issuedAt","expiresAt"=excluded."expiresAt"`;
+  const password3=randomUUID();
+  const tryCode=()=>auth.recover({email,password:password3,code:secret});
+  await addCode(Date.now()-1500);
+  await assert.rejects(tryCode(),/Invalid/);
+  await prisma.organizationMember.update({where:{id:member.id},data:{status:'active'}});
+  await addCode(Date.now()-910000); await assert.rejects(tryCode(),/Invalid/);
+  await addCode(Date.now()-1500);
+  await assert.rejects(auth.recover({email,password:password3,code:secret.slice(0,-2)+'??'}),/Invalid/);
+  const pair=await Promise.allSettled([tryCode(),tryCode()]);
+  assert.equal(pair.filter(p=>p.status==='fulfilled').length,1);
+  await assert.rejects(tryCode(),/Invalid/);
+  assert.equal((await auth.login({email,password:password3})).firm?.role,'FIRM_PARTNER');
+  assert.equal(await prisma.auditLog.count({where:{userId:user.id,action:'INDIVIDUAL_ACCOUNT_RECOVERY'}}),2);
+  console.log('Private operator code, revoked account, expiry, concurrency and replay passed.');
   console.log('Individual login, revoked membership and single-use recovery passed.');
 }
