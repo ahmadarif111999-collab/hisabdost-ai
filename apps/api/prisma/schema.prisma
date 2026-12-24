@@ -88,6 +88,7 @@ enum ComplianceStatus {
 }
 
 model User {
+  partnerRecovery PartnerRecovery?
   id                     String                 @id @default(cuid())
   name                   String
   email                  String                 @unique
@@ -126,6 +127,7 @@ model Organization {
 }
 
 model OrganizationMember {
+  recoveryCodes PartnerRecovery[]
   id             String       @id @default(cuid())
   organizationId String
   userId         String
@@ -669,6 +671,18 @@ model ReportExportRequest {
   decidedBy         User?         @relation("ReportExportDecidedBy", fields: [decidedById], references: [id])
 
   @@index([businessId, status])
+}
+
+model PartnerRecovery {
+  userId String @id
+  memberId String
+  digest String @unique
+  version DateTime
+  issuedAt DateTime @default(now())
+  expiresAt DateTime
+  usedAt DateTime?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  member OrganizationMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
 }
 
 model AuditLog {
