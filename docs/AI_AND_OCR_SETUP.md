@@ -41,7 +41,7 @@ If keys are missing, the app safely falls back to the local rule parser.
 
 The API supports:
 
-- `mock` - safe placeholder text for local development; it does not pretend to read real receipt amounts, so use manual overrides when testing approval
+- `embedded` runs Tesseract and receipt rules inside the API with no external AI or OCR service. Previously configured `mock` settings use this path. For image recognition, upload a clear PNG or JPEG. The default model is English. Set `TESSERACT_LANG=urd` for the Urdu model. Text files use their contents directly. Unrecognized images and PDFs stay available for manual review. Check all suggested fields before approving. Set `OCR_PROVIDER=disabled` to leave image recognition off.
 - `google-vision` - calls Google Vision REST API with `GOOGLE_VISION_API_KEY`
 - `tesseract` - calls a locally installed `tesseract` CLI
 

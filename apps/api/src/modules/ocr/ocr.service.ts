@@ -8,7 +8,7 @@ import { get } from '@vercel/blob';
 import { extname, isAbsolute, join } from 'path';
 import { promisify } from 'util';
 import { PrismaService } from '../../prisma/prisma.service';
-import { recognizeImage } from './embedded-ocr';
+import { recognizeImage, RecognitionFailure } from './embedded-ocr';
 import { RuleFallbackParserService } from '../ai/providers/rule-fallback-parser.service';
 import { AiService } from '../ai/ai.service';
 import { ReceiptExtractionResult } from '../ai/types';
@@ -71,7 +71,8 @@ export class OcrService {
       return { document: { ...document, ocrStatus: OcrStatus.COMPLETED }, ocrJob: updatedJob, extracted: extractedWithDuplicate };
     } catch (error) {
       const message = 'Recognition failed. The private original was retained for manual review.';
-      this.logger.warn(`OCR failed for ${documentId}: ${message}`);
+      const stage = error instanceof RecognitionFailure ? error.message : 'processing';
+      this.logger.warn('OCR failed at ' + stage + '. The private original was retained.');
       await this.prisma.ocrJob.update({ where: { id: job.id }, data: { status: OcrStatus.FAILED, errorMessage: message } });
       await this.prisma.document.update({ where: { id: documentId }, data: { ocrStatus: OcrStatus.FAILED } });
       throw new UnprocessableEntityException(message);
