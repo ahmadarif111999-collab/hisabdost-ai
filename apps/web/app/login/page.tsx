@@ -1,4 +1,5 @@
 'use client';
+import { PartnerEntry, partnerLogin } from '@/components/PartnerEntry';
 
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -19,7 +20,8 @@ type AuthResponse = {
   } | null;
 };
 
-export default function LoginPage() {
+export default function LoginPage() { return <PartnerEntry><LoginForm /></PartnerEntry>; }
+function LoginForm() {
   const router = useRouter();
 
   const [email, setEmail] = useState('');
@@ -57,8 +59,9 @@ export default function LoginPage() {
         }),
       });
 
+      if (!res?.token || !res.user?.id) throw new Error('Could not verify your session. Please try again.');
       setToken(res.token);
-      router.replace('/firm');
+      router.replace(res.firm ? '/firm' : '/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -121,10 +124,11 @@ export default function LoginPage() {
             </p>
             <h2 className="mt-2 text-2xl font-bold text-slate-900">HisabDost AI</h2>
             <p className="mt-2 text-sm text-slate-500">
-              Use your individual email and password. Contact your firm administrator if you need to recover access.
+              Use your own email and individual password. The shared beta password has been retired.
             </p>
           </div>
 
+          <p className="mb-4 text-xs text-slate-600">Official partner login · <a href={partnerLogin} className="break-all font-semibold text-emerald-800 underline">hisabdost-ai-web.vercel.app/login</a></p>
           <form onSubmit={submit} className="space-y-4">
             <div>
               <label className="mb-1 block text-sm font-semibold text-slate-700">Email</label>
@@ -132,7 +136,7 @@ export default function LoginPage() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email"
+                autoComplete="username"
                 required
                 disabled={loading}
                 className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-50"
@@ -155,8 +159,9 @@ export default function LoginPage() {
             </div>
 
             {error && (
-              <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 {error}
+                <p className="mt-2 text-xs">If you never set an individual password, ask the firm administrator for a private recovery code. Keep passwords and codes out of group chats.</p>
               </div>
             )}
 
