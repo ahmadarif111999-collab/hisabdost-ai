@@ -9,6 +9,8 @@ const groups = [
     title: 'Invoices and vouchers',
     rows: [
       ['/orders', 'SO', 'Orders and drafts', 'Review, approve and convert commercial documents'],
+      ['/invoices', 'CN', 'Sales return', 'Open the original invoice to review or post a credit note'],
+      ['/purchases', 'DN', 'Purchase return', 'Open the original bill to review or post a debit note'],
       ['/invoices/new', 'SI', 'New sales invoice', 'Bill a customer'],
       ['/transactions/paid-sale', 'JE', 'Paid sale', 'Record cash, bank or wallet income without a credit invoice'],
       ['/purchases/new', 'PI', 'New supplier invoice', 'Record a purchase or supplier bill'],

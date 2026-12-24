@@ -36,7 +36,7 @@ function canManage(access: Awaited<ReturnType<BusinessesService['getUserAccessFo
   return canManageOpening(access) || Boolean(access.clientMembership && clientRoles.includes(access.clientMembership.role));
 }
 // Read-only selection: a settlement must never trigger period repair or new GL journals.
-async function openPeriod(tx: Prisma.TransactionClient, businessId: string, date: Date) {
+export async function openPeriod(tx: Prisma.TransactionClient, businessId: string, date: Date) {
   const periods = await tx.accountingPeriod.findMany({where:{businessId},orderBy:{startDate:'asc'}});
   for(let i=1;i<periods.length;i++)if(periods[i].startDate<=periods[i-1].endDate)throw new ConflictException('Review overlapping accounting periods before changing the subledger.');
   const period=periods.find(p=>p.startDate<=date&&p.endDate>=date);
@@ -75,7 +75,7 @@ function partyTotals(items: Item[], asOf: Date) {
 export class PartySubledgersService {
   constructor(private readonly prisma: PrismaService, private readonly businesses: BusinessesService) {}
 
-  private async snapshot(tx: Prisma.TransactionClient, businessId: string, kind: PartyKind, asOf: Date) {
+  async snapshot(tx: Prisma.TransactionClient, businessId: string, kind: PartyKind, asOf: Date) {
     const end = nextDay(asOf);
     const [parties, accounts] = await Promise.all([partyRows(tx,businessId,kind),tx.account.findMany({where:{businessId},select:{id:true,code:true,name:true,type:true,parentAccountId:true}})]);
     const ids = controlAccountIds(accounts,kind);
@@ -85,7 +85,7 @@ export class PartySubledgersService {
       tx.partySettlement.findMany({where:{businessId,partyKind:kind,effectiveDate:{lt:end}},orderBy:[{effectiveDate:'asc'},{id:'asc'}]}),
       kind==='customer'?tx.invoice.findMany({where:{businessId},select:{id:true,customerId:true,dueDate:true,status:true}}):Promise.resolve([]),
       kind==='vendor'?tx.expense.findMany({where:{businessId,kind:{in:['purchase','expense']},dueDate:{not:null}},select:{id:true,vendorId:true,dueDate:true,kind:true}}):Promise.resolve([]),
-      tx.businessReference.findMany({where:{businessId,entityType:{in:['journal','invoice','receipt','payment','purchase','expense']}},select:{entityType:true,entityId:true,referenceNo:true}}),
+      tx.businessReference.findMany({where:{businessId,entityType:{in:['journal','invoice','receipt','payment','purchase','expense','credit_note','debit_note']}},select:{entityType:true,entityId:true,referenceNo:true}}),
       tx.journalLine.aggregate({where:{accountId:{in:ids},journalEntry:{...balanceJournalFilter,businessId,entryDate:{lt:end}}},_sum:{debit:true,credit:true}}),
       tx.journalLine.count({where:{accountId:{in:ids},journalEntry:{...balanceJournalFilter,businessId:{not:businessId},entryDate:{lt:end}}}}),
     ]);
@@ -108,7 +108,7 @@ export class PartySubledgersService {
       lineTotal=lineTotal.plus(value);
       const je=refMap.get(`journal:${j.id}`)||null;
       const entity= j.sourceType==='customer_payment'?'receipt':j.sourceType==='supplier_payment'?'payment':j.sourceType==='invoice'?'invoice':j.sourceType==='purchase'?'purchase':j.sourceType==='expense'?'expense':null;
-      const reference=(entity&&j.sourceId?refMap.get(`${entity}:${j.sourceId}`):null)||je;
+      const reference=(['credit_note','debit_note'].includes(j.sourceType)?refMap.get(j.sourceType+':'+j.id):null)||(entity&&j.sourceId?refMap.get(`${entity}:${j.sourceId}`):null)||je;
       const opening=j.sourceType==='opening_balance'&&!j.isSystemGenerated;
       const editable=opening&&!j.lockedAt&&!!j.accountingPeriodId&&['OPEN','REOPENED'].includes(j.accountingPeriod?.status||'');
       const add=(partyId:string,v:Prisma.Decimal,split?:typeof splits[number])=>{
