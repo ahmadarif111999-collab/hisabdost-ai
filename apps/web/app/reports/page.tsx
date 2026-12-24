@@ -801,18 +801,18 @@ export default function ReportsPage() {
     <AppShell>
       <ClientRequired>
         <div className="mx-auto max-w-[1600px] space-y-6 px-4 py-8">
-          <section className="flex flex-col justify-between gap-4 rounded-3xl bg-slate-950 p-6 text-white shadow-sm lg:flex-row lg:items-center">
+          <section className="flex flex-col justify-between gap-4 hd-page-heading lg:flex-row lg:items-center">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+              <p className="text-sm font-semibold uppercase tracking-wide hd-eyebrow">
                 Report builder
               </p>
 
-              <h1 className="mt-2 text-3xl font-bold">
+              <h1 className="mt-2 text-2xl font-bold">
                 Reports & XLSX
                 Export
               </h1>
 
-              <p className="mt-2 max-w-3xl text-sm text-slate-300">
+              <p className="mt-2 max-w-3xl text-sm text-slate-600">
                 Preview reports
                 with JE, INV,
                 EXP, PUR, REC,
@@ -828,21 +828,21 @@ export default function ReportsPage() {
             <div className="flex flex-wrap gap-2">
               <Link
                 href="/expenses"
-                className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white hover:bg-white/15"
+                className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
               >
                 Expense Register
               </Link>
 
               <Link
                 href="/purchases"
-                className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white hover:bg-white/15"
+                className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
               >
                 Purchase Register
               </Link>
 
               <Link
                 href="/report-requests"
-                className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white hover:bg-white/15"
+                className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
               >
                 Report Requests
               </Link>

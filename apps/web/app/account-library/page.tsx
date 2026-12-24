@@ -256,12 +256,12 @@ export default function AccountLibraryPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-        <div className="rounded-3xl bg-slate-950 p-6 text-white shadow-sm">
-          <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+        <div className="hd-page-heading">
+          <p className="text-sm font-semibold uppercase tracking-wide hd-eyebrow">
             Firm-controlled chart of accounts
           </p>
-          <h1 className="mt-2 text-3xl font-bold">Firm Account Library</h1>
-          <p className="mt-2 max-w-3xl text-sm text-slate-300">
+          <h1 className="mt-2 text-2xl font-bold">Firm Account Library</h1>
+          <p className="mt-2 max-w-3xl text-sm text-slate-600">
             These default heads are controlled at firm level. Tax-sensitive heads are clearly marked
             so client accounts, reports, and approvals remain reviewable.
           </p>

@@ -560,19 +560,19 @@ export default function DocumentReferencePage() {
     <AppShell>
       <ClientRequired title="Select a client to open this document reference">
         <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-          <section className="flex flex-col justify-between gap-4 rounded-3xl bg-slate-950 p-6 text-white shadow-sm md:flex-row md:items-start">
+          <section className="flex flex-col justify-between gap-4 hd-page-heading md:flex-row md:items-start">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+              <p className="text-sm font-semibold uppercase tracking-wide hd-eyebrow">
                 Document
                 audit trail
               </p>
 
-              <h1 className="mt-2 font-mono text-2xl font-bold sm:text-3xl">
+              <h1 className="mt-2 font-mono text-2xl font-bold sm:text-2xl">
                 {referenceNo ||
                   'Document reference'}
               </h1>
 
-              <p className="mt-2 max-w-2xl text-sm text-slate-300">
+              <p className="mt-2 max-w-2xl text-sm text-slate-600">
                 Exact
                 Document
                 Vault
@@ -589,7 +589,7 @@ export default function DocumentReferencePage() {
 
             <Link
               href="/documents"
-              className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-center text-sm font-semibold text-white hover:bg-white/15"
+              className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-center text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
             >
               ← Back to
               Document

@@ -32,6 +32,9 @@ import { FinancialStatementsService } from "./financial-statements.service";
 import { ReportApprovalService } from "./report-approval.service";
 import { renderFile, Report, Table, Cell, withTotals } from "./report-files";
 
+import { statementReview } from "./statement-review";
+import { maturitySchedule } from "./maturity";
+
 const types = {
   receivables: "Receivable ageing",
   payables: "Payable ageing",
@@ -46,6 +49,7 @@ class Filter {
   @IsOptional() @IsString() from?: string;
   @IsOptional() @IsString() @MaxLength(100) filter?: string;
   @IsOptional() @IsIn(["management", "ifrs"]) basis?: string;
+  @IsOptional() @IsString() @MaxLength(40000) maturity?: string;
   @IsOptional() @IsIn(["xlsx", "pdf", "csv"]) format?: string;
   @IsOptional() @IsString() @MaxLength(100) approval?: string;
 }
@@ -481,7 +485,7 @@ export class ManagementReports {
     const comparable = await service.preview(userId, businessId, {
       startDate: priorYear(d.from!),
       endDate: priorYear(d.to),
-    });
+    }, d.basis === "ifrs");
     const current = await service.preview(userId, businessId, {
       startDate: d.from,
       endDate: d.to,
@@ -533,6 +537,9 @@ export class ManagementReports {
         priorYear(d.to) +
         ". Accountant review required. No compliance certification.",
     });
+    if (d.basis === "ifrs") {
+      tables.push(...statementReview(current, comparable));
+    }
     for (const pack of [current, comparable]) {
       for (const statement of pack.statements) {
         if (d.basis !== "ifrs" && statement.key === "notes") continue;
@@ -575,6 +582,9 @@ export class ManagementReports {
   }
   async view(userId: string, businessId: string, d: Filter) {
     const access = await this.access(userId, businessId);
+    if (d.maturity !== undefined &&
+      (!access.firm || !access.direct || d.kind !== "statements" || d.basis !== "ifrs" || d.approval))
+      throw new ForbiddenException("Only a direct firm export may use a classification worksheet.");
     if (!Object.hasOwn(types, d.kind))
       throw new BadRequestException("Select a report.");
     const end = date(d.to),
@@ -591,6 +601,13 @@ export class ManagementReports {
     );
     if (d.kind === "statements" && d.filter)
       throw new BadRequestException("Select a complete statement pack.");
+    let maturityKey: string | undefined;
+    if (d.kind === "statements" && d.basis === "ifrs") {
+      const position = tables.find(t => t.title === "Position by account")!;
+      const schedule = maturitySchedule(businessId,d.from!,d.to,position,d.maturity);
+      if (access.firm && access.direct) maturityKey = schedule.key;
+      tables.splice(tables.indexOf(position)+1,0,schedule.totals,schedule.detail);
+    }
     const report: Report = {
       company: access.name,
       currency: access.baseCurrency,
@@ -605,6 +622,7 @@ export class ManagementReports {
       businessId,
       firm: access.firm,
       direct: access.direct,
+      maturityKey,
       options,
       report,
     };
@@ -654,6 +672,7 @@ export class ManagementReports {
       to: d.to,
       filter: d.filter || "",
       basis: d.basis || "management",
+      ...(d.maturity ? {maturityHash: createHash("sha256").update(d.maturity).digest("hex")} : {}),
     };
     const hash = createHash("sha256")
       .update(JSON.stringify(filters))

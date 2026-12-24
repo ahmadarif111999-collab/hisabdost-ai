@@ -329,12 +329,12 @@ export default function PeriodsPage() {
     <AppShell>
       <ClientRequired title="Select a client to manage fiscal periods">
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-          <div className="rounded-3xl bg-slate-950 p-6 text-white shadow-sm">
-            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+          <div className="hd-page-heading">
+            <p className="text-sm font-semibold uppercase tracking-wide hd-eyebrow">
               Fiscal periods and carry-forward
             </p>
-            <h1 className="mt-2 text-3xl font-bold">Accounting Periods</h1>
-            <p className="mt-2 max-w-3xl text-sm text-slate-300">
+            <h1 className="mt-2 text-2xl font-bold">Accounting Periods</h1>
+            <p className="mt-2 max-w-3xl text-sm text-slate-600">
               Each client has its own fiscal calendar. Year-end close transfers profit/loss into
               equity/capital, locks the period, and repairs next-period opening balances.
             </p>

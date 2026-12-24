@@ -35,22 +35,36 @@ function DashboardWorkspace({ businessId }: { businessId: string }) {
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  const {selectedBusiness} = useWorkspace();
+  const [duration,setDuration] = useState<number | null>(null);
+  const request = useRef<AbortController | null>(null);
   const requestVersion = useRef(0);
   const inFlight = useRef(false);
   const mounted = useRef(true);
 
   async function load() {
     const version = ++requestVersion.current;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const mark = performance.getEntriesByName('hd-open-client','mark').at(-1);
+    const now = performance.now();
+    const started = mark && now-mark.startTime < 15000 ? mark.startTime : now;
+    performance.clearMarks('hd-open-client');
+    setDuration(null);
     setLoading(true); setError(''); setData(null);
     try {
-      const response = await api<Dashboard>(`/accounting/businesses/${businessId}/workspace-dashboard`);
+      const response = await api<Dashboard>(`/accounting/businesses/${businessId}/workspace-dashboard`, {signal:controller.signal});
       if (version !== requestVersion.current) return;
       if (response.businessId !== businessId) throw new Error('Dashboard client mismatch. Refresh the workspace.');
-      setData(response); setLoading(false);
+      if (!Array.isArray(response.series) || !response.metrics || !response.period || !response.workflow || !Array.isArray(response.accounts) || !Array.isArray(response.preferences?.metrics) || !Array.isArray(response.preferences?.accountCodes))
+        throw new Error('Incomplete dashboard response. Try again.');
+      setData(response);
+      setDuration(Math.round(performance.now()-started));
     } catch (err) { if (version === requestVersion.current) setError(err instanceof Error ? err.message : 'Could not load dashboard'); }
     finally { if (version === requestVersion.current) setLoading(false); }
   }
-  useEffect(() => { mounted.current = true; void load(); return () => { mounted.current = false; requestVersion.current++; }; }, [businessId]);
+  useEffect(() => { mounted.current = true; void load(); return () => { mounted.current = false; requestVersion.current++; request.current?.abort(); }; }, [businessId]);
 
   async function save() {
     if (!draft || !data?.canCustomize || inFlight.current) return;
@@ -73,13 +87,13 @@ function DashboardWorkspace({ businessId }: { businessId: string }) {
   const accountHref = (code: string) => { const a = data?.accounts.find(a=>a.code===code); return a && data ? `/ledgers?account=${encodeURIComponent(a.id)}&from=${data.period.from}&to=${data.period.to}` : '/ledgers'; };
   const links: Record<string, string> = { cashBank:'/cash-bank', receivables:accountHref('1100'), payables:accountHref('2000'), sales:'/financial-statements', purchases:'/purchases', expenses:'/expenses', profit:'/financial-statements' };
   return <div className="mx-auto max-w-7xl space-y-5 px-4 py-6">
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5">
-      <div><p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">Client financial workspace</p><h1 className="mt-1 text-2xl font-bold text-slate-900">{data?.companyName || 'Client dashboard'}</h1><p className="mt-1 text-sm text-slate-500">{data ? `Configured fiscal year to date · ${data.period.from} – ${data.period.to} (UTC accounting dates)` : 'Financial performance and account monitoring'}</p></div>
-      <div className="flex flex-wrap gap-2"><button type="button" className="rounded-md border px-3 py-2 text-sm font-medium" onClick={() => { setDraft(null); setMessage(''); void load(); }} disabled={loading || saving}>Refresh</button>{data?.canCustomize && <Button type="button" disabled={saving} onClick={() => { setSearch(''); setDraft({ ...data.preferences, metrics: [...data.preferences.metrics], accountCodes: [...data.preferences.accountCodes] }); }}>Customize dashboard</Button>}</div>
+    <div className="hd-page-heading flex flex-wrap items-center justify-between gap-4">
+      <div><p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">Client financial workspace</p><h1 className="mt-1 text-2xl font-bold text-slate-900">{data?.companyName || selectedBusiness?.name || 'Client dashboard'}</h1><p className="mt-1 text-sm text-slate-500">{data ? `Configured fiscal year to date · ${data.period.from} – ${data.period.to} (UTC accounting dates)` : 'Financial performance and account monitoring'}{duration !== null && <span className="whitespace-nowrap" title="Time to receive and validate this dashboard"> · Loaded in {duration} ms</span>}</p></div>
+      <div className="flex flex-wrap gap-2"><button type="button" className="rounded-md border px-3 py-2 text-sm font-medium" onClick={() => { setDraft(null); setMessage(''); void load(); }} disabled={loading || saving}>{error && !data ? 'Retry' : 'Refresh'}</button>{data?.canCustomize && <Button type="button" disabled={saving} onClick={() => { setSearch(''); setDraft({ ...data.preferences, metrics: [...data.preferences.metrics], accountCodes: [...data.preferences.accountCodes] }); }}>Customize dashboard</Button>}</div>
     </div>
-    {error && <Card className="border-red-200 bg-red-50 text-sm text-red-700">{error}</Card>}
+    {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
     {message && <Card className="border-emerald-200 bg-emerald-50 text-sm text-emerald-800">{message}</Card>}
-    {loading && <Card>Loading financial workspace…</Card>}
+    {loading && <Card><p role="status">Loading financial workspace…</p></Card>}
     {data && !loading && <>
       {data.period.calendarWarning && <Card className="border-amber-200 bg-amber-50 text-sm text-amber-900">Overlapping accounting periods detected. Figures use the configured fiscal calendar and posted entry dates; review the calendar before relying on period reports. <Link href="/periods" className="font-semibold underline">Review accounting periods</Link></Card>}
       {draft && <Card><div className="flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">Dashboard preferences</h2><button type="button" disabled={saving} onClick={() => setDraft(null)} className="text-sm text-slate-600">Cancel</button></div>

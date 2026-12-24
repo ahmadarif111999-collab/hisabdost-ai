@@ -36,3 +36,64 @@ body {
 .hd-register-table tbody tr:hover { background: #f0f7f5; }
 .hd-register-action { display: inline-flex; gap: .35rem; align-items: center; border: 1px solid #c9ddd6; border-radius: 4px; padding: .4rem .65rem; font-size: .75rem; font-weight: 600; color: #087c65; background: white; }
 .hd-register-action:hover { background: #e9f4ef; }
+
+/* Shared workspace hierarchy, including earlier setup and reporting pages. */
+.hd-workspace {
+  --hd-ink: #162c38;
+  --hd-line: #dce4e9;
+  --hd-accent: #07664f;
+}
+.hd-workspace :is(.hd-page-heading,.hd-register-heading) {
+  color: var(--hd-ink);
+  border: 1px solid var(--hd-line);
+  border-radius: .5rem;
+  background: white;
+  padding: clamp(1rem, 2vw, 1.25rem);
+  overflow-wrap: anywhere;
+}
+.hd-page-heading > * { min-width: 0; }
+.hd-workspace main h1 {
+  color: var(--hd-ink);
+  font-size: clamp(1.25rem, 2vw, 1.5rem);
+  line-height: 1.25;
+  letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+}
+.hd-page-heading .hd-eyebrow {
+  color: var(--hd-accent);
+  font-size: .7rem;
+  letter-spacing: .095em;
+  line-height: 1.4;
+}
+.hd-page-heading a { display: inline-flex; align-items: center; min-height: 2.5rem; }
+.hd-workspace main :is(.rounded-3xl,.rounded-2xl) { border-radius: .5rem; }
+.hd-workspace main :where(button, input:not([type="checkbox"],[type="radio"],[type="range"]), select, textarea) {
+  max-width: 100%;
+  border-radius: .375rem;
+}
+.hd-workspace main :is(input,textarea,select):focus-visible { outline: 2px solid #087c65; outline-offset: 1px; }
+.hd-workspace main table { font-variant-numeric: tabular-nums; }
+.hd-workspace main table thead { background: #edf1f3; color: #344b58; }
+.hd-workspace main table th { font-weight: 600; }
+.hd-workspace main table tbody tr:hover { background-color: #eff8f5; }
+.hd-workspace main > div > .mx-auto:has(> .hd-page-heading) { padding: 0; }
+@media (max-width: 640px) {
+  .hd-workspace .hd-command {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .55rem;
+    padding: .75rem;
+  }
+  .hd-selection { display: contents; }
+  .hd-selection [aria-label="Workspace"] { grid-column: 2; justify-self: end; }
+  .hd-selection > div:has(#hd-client) { grid-column: 1; grid-row: 2; min-width: 0; max-width: none; }
+  .hd-selection > a { grid-column: 2; grid-row: 2; justify-self: end; align-self: end; }
+  .hd-selection:not(:has(> a)) > div:has(#hd-client) { grid-column: 1 / -1; }
+  .hd-tools { grid-column: 1 / -1; width: 100%; justify-content: space-between; gap: .25rem; flex-wrap: wrap; }
+  .hd-workspace nav[aria-label="ERP modules"] { overflow-x: auto; flex-wrap: nowrap; gap: 0; padding-inline: .35rem; }
+  .hd-workspace nav[aria-label="ERP modules"] > div { flex-shrink: 0; }
+  .hd-workspace nav[aria-label="ERP modules"] > div > :is(a,button) { padding: .65rem .55rem; }
+  .hd-workspace nav .hd-dropdown { top: auto; bottom: 1rem; left: .75rem; right: .75rem; }
+  .hd-page-heading a { flex: 1 1 auto; justify-content: center; }
+  .hd-workspace main :is(input,textarea,select) { font-size: 1rem; }
+}

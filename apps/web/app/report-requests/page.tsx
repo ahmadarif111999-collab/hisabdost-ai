@@ -840,18 +840,18 @@ export default function ReportRequestsPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-        <section className="flex flex-col justify-between gap-4 rounded-3xl bg-slate-950 p-6 text-white shadow-sm md:flex-row md:items-center">
+        <section className="flex flex-col justify-between gap-4 hd-page-heading md:flex-row md:items-center">
           <div>
-            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+            <p className="text-sm font-semibold uppercase tracking-wide hd-eyebrow">
               Report controls
             </p>
 
-            <h1 className="mt-2 text-3xl font-bold">
+            <h1 className="mt-2 text-2xl font-bold">
               Report Export
               Requests
             </h1>
 
-            <p className="mt-2 max-w-3xl text-sm text-slate-300">
+            <p className="mt-2 max-w-3xl text-sm text-slate-600">
               {mode ===
               'firm'
                 ? 'Review permanent RPT-numbered requests, approve or reject them, and follow completed requests into their EX export reference.'
@@ -861,7 +861,7 @@ export default function ReportRequestsPage() {
 
           <Link
             href="/reports"
-            className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-center text-sm font-semibold text-white hover:bg-white/15"
+            className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-center text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
           >
             Open Report
             Builder

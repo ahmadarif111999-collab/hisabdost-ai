@@ -842,6 +842,36 @@ async function main() {
       assert('contentBase64' in file && Buffer.from(file.contentBase64,'base64').subarray(0,2).toString()==='PK');
     }
     await assert.rejects(report15.view(user.id,voucherBusiness.id,{kind:'ledger',...period15,filter:foreign.id}),/Invalid account/);
+    const refundAccount=await prisma.account.findFirstOrThrow({where:{businessId:voucherBusiness.id,type:'ASSET',code:'1000'}});
+    await prisma.journalEntry.create({data:{
+      businessId:voucherBusiness.id,entryDate:new Date('2016-02-29T23:59:00Z'),sourceType:'manual',
+      narration:'Synthetic refund',lines:{create:[
+        {accountId:refundAccount.id,debit:12.75},{accountId:treasuryExpense.id,credit:12.75},
+      ]},
+    }});
+    const month={kind:'statements' as const,from:'2016-02-01',to:'2016-02-29'};
+    const statements=await report15.view(user.id,voucherBusiness.id,{...month,basis:'ifrs'});
+    const table=(title:string)=>statements.report.tables.find(t=>t.title===title)!;
+    assert.equal(table('Comparatives').columns[2],'2015-02-28');
+    assert.equal(table('Comparatives').rows[5][1],-12.75);
+    assert.equal(table('Comparatives').rows[6][1],12.75);
+    assert(table('Reconciliation').rows.every(r=>r[1]===0 && r[2]===0));
+    assert.equal(table('Position by account').columns[4],'Opening 2015-02-01');
+    assert.equal(table('Performance by account').rows.at(-1)![2],'Pending');
+    const splits = [statements.maturityKey,...table('Maturity by account').rows.map(()=>"")];
+    assert(statements.maturityKey && splits.length>1);
+    const review=(values:typeof splits)=>report15.view(user.id,voucherBusiness.id,{
+      ...month,basis:"ifrs",maturity:JSON.stringify(values),
+    });
+    await assert.rejects(review(["different",...splits.slice(1)]),/Position changed/);
+    await assert.rejects(review([splits[0],"12.76",...splits.slice(2)]),/exceeds/);
+    await assert.rejects(review([splits[0],"0.555",...splits.slice(2)]),/decimal/);
+    splits[1]="7";
+    const splitReport=await review(splits);
+    assert.deepEqual(splitReport.report.tables.find(t=>t.title==="Maturity by account")!.rows[0].slice(3),[12.75,7,5.75,0]);
+    const management=await report15.view(user.id,voucherBusiness.id,{...month,basis:'management'});
+    assert(!management.report.tables.some(t=>t.title==='Presentation review'));
+    console.log('15 and 16 signed expense refunds, opening position, reconciliation, comparative dates and review boundaries passed.');
     console.log('15 and 16 boundary dates, balances, reporting isolation, spreadsheet file and reference checks passed.');
     verifyAssistant();
     await verifyIndividualAccess(prisma);
