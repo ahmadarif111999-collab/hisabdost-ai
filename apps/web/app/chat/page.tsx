@@ -1,62 +1,258 @@
-'use client';
-import Link from 'next/link';
-import {useEffect,useState,FormEvent,useRef} from 'react';
-import {useWorkspace} from '@/components/AppShell';
-import {ClientRequired} from '@/components/ClientRequired';
-import {Button,Card} from '@/components/Card';
-import {JournalEditor, type Options} from '@/components/JournalEditor';
-import {api,getBusinessId} from '@/lib/api';
-import {propose} from '@/lib/proposal';
+"use client";
+import Link from "next/link";
+import { useEffect, useState, FormEvent, useRef } from "react";
+import { useWorkspace } from "@/components/AppShell";
+import { ClientRequired } from "@/components/ClientRequired";
+import { Button, Card } from "@/components/Card";
+import { JournalEditor, type Options } from "@/components/JournalEditor";
+import { api, getBusinessId } from "@/lib/api";
+import { propose } from "@/lib/proposal";
 
-const help:Record<string,[string,string,string]>={
- 'Sales':['Start a sales invoice for customer terms and due dates.','Sales invoice','/invoices/new'],
- 'Purchasing':['Use a supplier bill for tax and vendor terms.','Supplier invoice','/purchases/new'],
- 'Treasury':['Use a receipt or payment voucher for settlement references.','Treasury vouchers','/treasury-voucher'],
- 'Reports':['Compare balances and export an approved copy.','Comparative reports','/reports/statements'],
- 'Documents':['Link supporting evidence using the original reference.','Document vault','/documents'],
- 'Accounting':['Open the register to check an earlier entry.','Journal register','/journals']
+const help: Record<string, [string, string, string]> = {
+  Sales: [
+    "Start a sales invoice for customer terms and due dates.",
+    "Sales invoice",
+    "/invoices/new",
+  ],
+  Purchasing: [
+    "Use a supplier bill for tax and vendor terms.",
+    "Supplier invoice",
+    "/purchases/new",
+  ],
+  Treasury: [
+    "Use a receipt or payment voucher for settlement references.",
+    "Treasury vouchers",
+    "/treasury-voucher",
+  ],
+  Reports: [
+    "Compare balances and export an approved copy.",
+    "Comparative reports",
+    "/reports/statements",
+  ],
+  Documents: [
+    "Link supporting evidence using the original reference.",
+    "Document vault",
+    "/documents",
+  ],
+  Accounting: [
+    "Open the register to check an earlier entry.",
+    "Journal register",
+    "/journals",
+  ],
 };
-type Draft=ReturnType<typeof propose>;
-export default function Assistant(){const {businessId}=useWorkspace();return <ClientRequired><Chat key={businessId} id={businessId}/></ClientRequired>}
-function Chat({id}:{id:string}){
- const {selectedBusiness}=useWorkspace();
- const [source,setSource]=useState('Accounting'),[message,setMessage]=useState(''),[err,setErr]=useState(''),[opts,setOpts]=useState<Options>(),[draft,setDraft]=useState<Draft>(),[busy,setBusy]=useState(false),[useModel,setModel]=useState(false),[locked,setLocked]=useState(false);
- const live=useRef(false);
- useEffect(()=>{live.current=true;const from=new URLSearchParams(location.search).get('from')||'';if(Object.hasOwn(help,from))setSource(from);
- const abort=new AbortController();
- const path='/accounting/businesses/'+encodeURIComponent(id)+'/journal-options';
- (async()=>{const permission=await api<{businessId:string;canPost:boolean}>(path+'?scope=permission',{signal:abort.signal});
- if(!permission.canPost||permission.businessId!==id)throw Error('Journal assistance requires posting access. Ask your accountant for help.');
- const response=await api<Options>(path,{signal:abort.signal});
- if(!response.canPost||response.businessId!==id)throw Error('Confirm the company before continuing.');
- if(!abort.signal.aborted)setOpts(response)})().catch(e=>{if(!abort.signal.aborted)setErr(e.message)});
- return ()=>{live.current=false;abort.abort()}},[id]);
- async function prepare(e:FormEvent){
- e.preventDefault();if(!opts||busy||locked||getBusinessId()!==id)return;
- setBusy(true);setErr('');setDraft(undefined);
- try{
- const result=useModel?await api<{actions:Array<{type:string;amount?:number;requiresAccountantReview?:boolean}>}>('/ai/businesses/'+encodeURIComponent(id)+'/parse-transaction',{method:'POST',body:JSON.stringify({message})}):null;
- if(result&&result.actions.length!==1)throw Error('Review one transaction at a time.');
- const proposal=propose(message,opts,new Date(Date.now()+18000000).toISOString().slice(0,10),result?.actions[0]);
- if(live.current&&id===getBusinessId())setDraft(proposal);
- }catch(e){if(live.current)setErr(e instanceof Error?e.message:'Could not prepare a proposal.')}finally{if(live.current)setBusy(false)}
- }
- const [tip,name,url]=help[source];
- return <div className="space-y-4">
- <Card><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm text-emerald-800">{selectedBusiness?.name} · {source}</p>
- <h1 className="text-2xl font-bold">AI Assistant</h1></div>
- <Link className="text-sm underline" href="/transactions">Transaction centre</Link></div>
- {opts&&<><p className="mt-3 text-sm">{tip} <Link className="text-emerald-800 underline" href={url}>{name}</Link></p>
- <form onSubmit={prepare} className="mt-4 space-y-3">
- <label className="text-sm font-medium">Describe one journal entry<textarea dir="auto" className="mt-1 block w-full rounded border border-slate-300 p-3" rows={2} maxLength={800} value={message} required onChange={e=>setMessage(e.target.value)} disabled={busy||!!draft} placeholder="Paid rent 2,500 by bank today"/></label>
- {!draft&&<div className="flex flex-wrap gap-2">{['Paid rent 2,500 by bank today','Aaj cash sale 4500','آج بینک سے کرایہ ۲۵۰۰ ادا کیا'].map(t=><button type="button" disabled={busy} className="rounded bg-slate-100 px-3 py-2 text-sm" key={t} onClick={()=>setMessage(t)}>{t}</button>)}</div>}
- <div className="flex flex-wrap items-center gap-3">
- {!draft?<><Button disabled={busy||!message.trim()}>{busy?'Preparing…':'Preview journal'}</Button>
- <label className="text-xs"><input type="checkbox" checked={useModel} disabled={busy} onChange={e=>setModel(e.target.checked)}/> Send description to the configured AI provider for an extra suggestion</label></>:!locked&&<button className="text-sm underline" type="button" onClick={()=>{if(confirm('Discard this unposted proposal and edit the description?'))setDraft(undefined)}}>Edit description</button>}</div>
- <p className="text-xs text-slate-600">Local matching uses this company’s active accounts. A journal does not issue an invoice or allocate a payment. Check the lines before confirming.</p>
- </form></>}
- {!opts&&!err&&<p role="status">Checking access…</p>}
- {err&&<p role="alert" className="mt-3 text-red-800">{err}</p>}</Card>
- {opts&&draft&&<>{draft.warn.map(w=><p className="text-sm text-amber-900" key={w}>{w}</p>)}<JournalEditor businessId={id} initial={draft} initialOptions={opts} onAttempt={()=>setLocked(true)} onAgain={()=>{setLocked(false);setDraft(undefined);setMessage('')}}/></>}
- </div>
+type Draft = ReturnType<typeof propose>;
+export default function Assistant() {
+  const { businessId } = useWorkspace();
+  return (
+    <ClientRequired>
+      <Chat key={businessId} id={businessId} />
+    </ClientRequired>
+  );
+}
+function Chat({ id }: { id: string }) {
+  const { selectedBusiness } = useWorkspace();
+  const [source, setSource] = useState("Accounting"),
+    [message, setMessage] = useState(""),
+    [err, setErr] = useState(""),
+    [opts, setOpts] = useState<Options>(),
+    [draft, setDraft] = useState<Draft>(),
+    [busy, setBusy] = useState(false),
+    [useModel, setModel] = useState(false),
+    [locked, setLocked] = useState(false);
+  const live = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    const from = new URLSearchParams(location.search).get("from") || "";
+    if (Object.hasOwn(help, from)) setSource(from);
+    const abort = new AbortController();
+    const path =
+      "/accounting/businesses/" + encodeURIComponent(id) + "/journal-options";
+    (async () => {
+      const permission = await api<{ businessId: string; canPost: boolean }>(
+        path + "?scope=permission",
+        { signal: abort.signal },
+      );
+      if (!permission.canPost || permission.businessId !== id)
+        throw Error(
+          "Journal assistance requires posting access. Ask your accountant for help.",
+        );
+      const response = await api<Options>(path, { signal: abort.signal });
+      if (!response.canPost || response.businessId !== id)
+        throw Error("Confirm the company before continuing.");
+      if (!abort.signal.aborted) setOpts(response);
+    })().catch((e) => {
+      if (!abort.signal.aborted) setErr(e.message);
+    });
+    return () => {
+      live.current = false;
+      abort.abort();
+    };
+  }, [id]);
+  async function prepare(e: FormEvent) {
+    e.preventDefault();
+    if (!opts || busy || locked || getBusinessId() !== id) return;
+    setBusy(true);
+    setErr("");
+    setDraft(undefined);
+    try {
+      const result = useModel
+        ? await api<{
+            actions: Array<{
+              type: string;
+              amount?: number;
+              requiresAccountantReview?: boolean;
+            }>;
+          }>(
+            "/ai/businesses/" + encodeURIComponent(id) + "/parse-transaction",
+            { method: "POST", body: JSON.stringify({ message }) },
+          )
+        : null;
+      if (result && result.actions.length !== 1)
+        throw Error("Review one transaction at a time.");
+      const proposal = propose(
+        message,
+        opts,
+        new Date(Date.now() + 18000000).toISOString().slice(0, 10),
+        result?.actions[0],
+      );
+      if (live.current && id === getBusinessId()) setDraft(proposal);
+    } catch (e) {
+      if (live.current)
+        setErr(
+          e instanceof Error ? e.message : "Could not prepare a proposal.",
+        );
+    } finally {
+      if (live.current) setBusy(false);
+    }
+  }
+  const [tip, name, url] = help[source];
+  return (
+    <div className="space-y-4">
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-sm text-emerald-800">
+              {selectedBusiness?.name} · {source}
+            </p>
+            <h1 className="text-2xl font-bold">AI Assistant</h1>
+          </div>
+          <Link className="text-sm underline" href="/transactions">
+            Transaction centre
+          </Link>
+        </div>
+        {opts && (
+          <>
+            <p className="mt-3 text-sm">
+              {tip}{" "}
+              <Link className="text-emerald-800 underline" href={url}>
+                {name}
+              </Link>
+            </p>
+            <form onSubmit={prepare} className="mt-4 space-y-3">
+              <label className="text-sm font-medium">
+                Describe one journal entry
+                <textarea
+                  dir="auto"
+                  className="mt-1 block w-full rounded border border-slate-300 p-3"
+                  rows={2}
+                  maxLength={800}
+                  value={message}
+                  required
+                  onChange={(e) => setMessage(e.target.value)}
+                  disabled={busy || !!draft}
+                  placeholder="Paid rent 2,500 by bank today"
+                />
+              </label>
+              {!draft && (
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    "Paid rent 2,500 by bank today",
+                    "Aaj cash sale 4500",
+                    "آج بینک سے کرایہ ۲۵۰۰ ادا کیا",
+                  ].map((t) => (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="rounded bg-slate-100 px-3 py-2 text-sm"
+                      key={t}
+                      onClick={() => setMessage(t)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
+                {!draft ? (
+                  <>
+                    <Button disabled={busy || !message.trim()}>
+                      {busy ? "Preparing…" : "Preview journal"}
+                    </Button>
+                    <label className="text-xs">
+                      <input
+                        type="checkbox"
+                        checked={useModel}
+                        disabled={busy}
+                        onChange={(e) => setModel(e.target.checked)}
+                      />{" "}
+                      Send description to the configured AI provider for an
+                      extra suggestion
+                    </label>
+                  </>
+                ) : (
+                  !locked && (
+                    <button
+                      className="text-sm underline"
+                      type="button"
+                      onClick={() => {
+                        if (
+                          confirm(
+                            "Discard this unposted proposal and edit the description?",
+                          )
+                        )
+                          setDraft(undefined);
+                      }}
+                    >
+                      Edit description
+                    </button>
+                  )
+                )}
+              </div>
+              <p className="text-xs text-slate-600">
+                Local matching uses this company’s active accounts. A journal
+                does not issue an invoice or allocate a payment. Check the lines
+                before confirming.
+              </p>
+            </form>
+          </>
+        )}
+        {!opts && !err && <p role="status">Checking access…</p>}
+        {err && (
+          <p role="alert" className="mt-3 text-red-800">
+            {err}
+          </p>
+        )}
+      </Card>
+      {opts && draft && (
+        <>
+          {draft.warn.map((w) => (
+            <p className="text-sm text-amber-900" key={w}>
+              {w}
+            </p>
+          ))}
+          <JournalEditor
+            businessId={id}
+            initial={draft}
+            initialOptions={opts}
+            onAttempt={() => setLocked(true)}
+            onAgain={() => {
+              setLocked(false);
+              setDraft(undefined);
+              setMessage("");
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
 }

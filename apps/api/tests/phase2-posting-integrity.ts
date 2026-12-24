@@ -1,3 +1,4 @@
+import { verifyAssistant } from './phase2-workspace';
 import {ManagementReports} from '../src/modules/accounting/management-reports';
 import {ReportApprovalService} from '../src/modules/accounting/report-approval.service';
 import {ageBucket} from '../src/modules/accounting/party-subledgers.service';
@@ -818,6 +819,7 @@ async function main() {
     }
     await assert.rejects(report15.view(user.id,voucherBusiness.id,{kind:'ledger',...period15,filter:foreign.id}),/Invalid account/);
     console.log('15 and 16 boundary dates, balances, reporting isolation, spreadsheet file and reference checks passed.');
+    verifyAssistant();
     await verifyIndividualAccess(prisma);
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }
