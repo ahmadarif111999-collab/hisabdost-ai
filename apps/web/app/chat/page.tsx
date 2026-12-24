@@ -1,126 +1,258 @@
-'use client';
+"use client";
+import Link from "next/link";
+import { useEffect, useState, FormEvent, useRef } from "react";
+import { useWorkspace } from "@/components/AppShell";
+import { ClientRequired } from "@/components/ClientRequired";
+import { Button, Card } from "@/components/Card";
+import { JournalEditor, type Options } from "@/components/JournalEditor";
+import { api, getBusinessId } from "@/lib/api";
+import { propose } from "@/lib/proposal";
 
-import { FormEvent, useRef, useState } from 'react';
-import { AppShell } from '@/components/AppShell';
-import { ClientRequired } from '@/components/ClientRequired';
-import { Button, Card, Input } from '@/components/Card';
-import { api, getBusinessId, postAccounting } from '@/lib/api';
-
-type ParsedAction = { type: string; amount?: number; paymentMethod?: string; category?: string; accountCode?: string; description?: string; customerName?: string; vendorName?: string; partyName?: string; confidence?: number; requiresAccountantReview?: boolean; missingFields?: string[] };
-type ParseResponse = { safeReply: string; actions: ParsedAction[]; safetyNote: string; provider?: string; model?: string };
-
-export default function ChatPage() {
-  const [message, setMessage] = useState('Bhai today sale 45000 aur rent expense 8000 add kar do');
-  const [response, setResponse] = useState<ParseResponse | null>(null);
-  const [status, setStatus] = useState('');
-  const [busy, setBusy] = useState(false);
-  const working = useRef(false);
-  const proposal = useRef<{ businessId: string; keys: string[]; invoiceDate: string } | null>(null);
-
-  async function parse(e: FormEvent) {
-    e.preventDefault();
-    if (working.current) return;
-    const businessId = getBusinessId();
-    if (!businessId) return setStatus('Please add/select a client company first.');
-    working.current = true;
-    setBusy(true);
-    try {
-      const res = await api<ParseResponse>(`/ai/businesses/${businessId}/parse-transaction`, { method: 'POST', body: JSON.stringify({ message }) });
-      if (getBusinessId() !== businessId) {
-        setResponse(null);
-        proposal.current = null;
-        setStatus('Client changed. Parse the message again.');
-        return;
-      }
-      proposal.current = { businessId, keys: res.actions.map(() => crypto.randomUUID()), invoiceDate: new Date().toISOString().slice(0, 10) };
-      setResponse(res);
-      setStatus('');
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not parse message.');
-    } finally {
-      working.current = false;
-      setBusy(false);
-    }
-  }
-
-  async function confirmActions() {
-    if (working.current || !response || !proposal.current) return;
-    const current = proposal.current;
-    const businessId = getBusinessId();
-    if (!businessId || businessId !== current.businessId) {
-      setStatus('Client changed. Return to the original client or parse again before recording.');
-      return;
-    }
-    working.current = true;
-    setBusy(true);
-    try {
-      for (const [index, action] of response.actions.entries()) {
-        if (getBusinessId() !== businessId) throw new Error('Client changed. Return to the original client to retry.');
-        const key = current.keys[index];
-        if (action.type === 'create_sale') await postAccounting(`/accounting/businesses/${businessId}/sales`, { ...action }, key);
-        if (action.type === 'create_purchase') await postAccounting(`/accounting/businesses/${businessId}/purchases`, { ...action }, key);
-        if (action.type === 'create_expense') await postAccounting(`/accounting/businesses/${businessId}/expenses`, { ...action }, key);
-        if (action.type === 'receive_payment') await postAccounting(`/accounting/businesses/${businessId}/payments/receive`, { ...action, partyName: action.partyName || action.customerName }, key);
-        if (action.type === 'pay_supplier') await postAccounting(`/accounting/businesses/${businessId}/payments/pay-supplier`, { ...action, partyName: action.partyName || action.vendorName }, key);
-        if (action.type === 'create_invoice' && action.amount) {
-          await postAccounting(`/invoices/businesses/${businessId}`, {
-            customerName: action.customerName, invoiceDate: current.invoiceDate, notes: action.description,
-            items: [{ description: action.category || 'Service', quantity: 1, unitPrice: action.amount }],
-          }, key);
-        }
-      }
-      setStatus('Confirmed entries recorded.');
-      setResponse(null);
-      proposal.current = null;
-    } catch (error) {
-      setStatus((error instanceof Error ? error.message : 'Posting interrupted.') + ' Retry this same proposal to avoid reposting completed actions; do not parse it again until reviewed.');
-    } finally {
-      working.current = false;
-      setBusy(false);
-    }
-  }
-
+const help: Record<string, [string, string, string]> = {
+  Sales: [
+    "Start a sales invoice for customer terms and due dates.",
+    "Sales invoice",
+    "/invoices/new",
+  ],
+  Purchasing: [
+    "Use a supplier bill for tax and vendor terms.",
+    "Supplier invoice",
+    "/purchases/new",
+  ],
+  Treasury: [
+    "Use a receipt or payment voucher for settlement references.",
+    "Treasury vouchers",
+    "/treasury-voucher",
+  ],
+  Reports: [
+    "Compare balances and export an approved copy.",
+    "Comparative reports",
+    "/reports/statements",
+  ],
+  Documents: [
+    "Link supporting evidence using the original reference.",
+    "Document vault",
+    "/documents",
+  ],
+  Accounting: [
+    "Open the register to check an earlier entry.",
+    "Journal register",
+    "/journals",
+  ],
+};
+type Draft = ReturnType<typeof propose>;
+export default function Assistant() {
+  const { businessId } = useWorkspace();
   return (
-    <AppShell>
-      <ClientRequired>
-      <h1 className="mb-2 text-3xl font-bold">AI Assistant</h1>
-      <p className="mb-6 text-slate-600">Roman Urdu, Urdu, ya English mein hisab likhein. AI suggests; you approve.</p>
-      <div className="grid gap-4 md:grid-cols-[1fr_360px]">
-        <Card>
-          <form onSubmit={parse} className="space-y-4">
-            <Input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="e.g. Aaj cash sale 45000 add karo" />
-            <Button disabled={busy}>Understand Message</Button>
-          </form>
-          {response && (
-            <div className="mt-6 rounded-3xl bg-slate-50 p-4">
-              <p className="whitespace-pre-line font-medium">{response.safeReply}</p>
-              <p className="mt-2 text-xs text-slate-500">Provider: {response.provider || 'mock'} {response.model ? `· ${response.model}` : ''}</p>
-              <div className="mt-4 space-y-2">
-                {response.actions.map((action, i) => (
-                  <div key={i} className="rounded-2xl border bg-white p-3 text-sm">
-                    <b>{action.type}</b> — Rs. {action.amount?.toLocaleString('en-PK')} — {action.paymentMethod} {action.category ? `— ${action.category}` : ''}
-                    <div className="mt-1 text-xs text-slate-500">Confidence: {Math.round((action.confidence || 0) * 100)}% {action.requiresAccountantReview ? '· Accountant review recommended' : ''}</div>
-                  </div>
-                ))}
-              </div>
-              <Button disabled={busy} onClick={confirmActions} className="mt-4">{busy ? "Working..." : "Confirm & Record"}</Button>
-            </div>
-          )}
-          {status && <p className="mt-4 rounded-xl bg-brand-50 p-3 text-brand-700">{status}</p>}
-        </Card>
-        <Card>
-          <h2 className="font-bold">Try these</h2>
-          <div className="mt-3 space-y-2 text-sm text-slate-600">
-            <p>“Aaj cash sale 45000”</p>
-            <p>“Supplier se stock 70000 payable pe liya”</p>
-            <p>“Kal rent 80000 bank se pay kia”</p>
-            <p>“Ahmed ne 25000 payment cash di”</p>
-            <p>“Supplier Khan ko 12000 bank se pay kia”</p>
+    <ClientRequired>
+      <Chat key={businessId} id={businessId} />
+    </ClientRequired>
+  );
+}
+function Chat({ id }: { id: string }) {
+  const { selectedBusiness } = useWorkspace();
+  const [source, setSource] = useState("Accounting"),
+    [message, setMessage] = useState(""),
+    [err, setErr] = useState(""),
+    [opts, setOpts] = useState<Options>(),
+    [draft, setDraft] = useState<Draft>(),
+    [busy, setBusy] = useState(false),
+    [useModel, setModel] = useState(false),
+    [locked, setLocked] = useState(false);
+  const live = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    const from = new URLSearchParams(location.search).get("from") || "";
+    if (Object.hasOwn(help, from)) setSource(from);
+    const abort = new AbortController();
+    const path =
+      "/accounting/businesses/" + encodeURIComponent(id) + "/journal-options";
+    (async () => {
+      const permission = await api<{ businessId: string; canPost: boolean }>(
+        path + "?scope=permission",
+        { signal: abort.signal },
+      );
+      if (!permission.canPost || permission.businessId !== id)
+        throw Error(
+          "Journal assistance requires posting access. Ask your accountant for help.",
+        );
+      const response = await api<Options>(path, { signal: abort.signal });
+      if (!response.canPost || response.businessId !== id)
+        throw Error("Confirm the company before continuing.");
+      if (!abort.signal.aborted) setOpts(response);
+    })().catch((e) => {
+      if (!abort.signal.aborted) setErr(e.message);
+    });
+    return () => {
+      live.current = false;
+      abort.abort();
+    };
+  }, [id]);
+  async function prepare(e: FormEvent) {
+    e.preventDefault();
+    if (!opts || busy || locked || getBusinessId() !== id) return;
+    setBusy(true);
+    setErr("");
+    setDraft(undefined);
+    try {
+      const result = useModel
+        ? await api<{
+            actions: Array<{
+              type: string;
+              amount?: number;
+              requiresAccountantReview?: boolean;
+            }>;
+          }>(
+            "/ai/businesses/" + encodeURIComponent(id) + "/parse-transaction",
+            { method: "POST", body: JSON.stringify({ message }) },
+          )
+        : null;
+      if (result && result.actions.length !== 1)
+        throw Error("Review one transaction at a time.");
+      const proposal = propose(
+        message,
+        opts,
+        new Date(Date.now() + 18000000).toISOString().slice(0, 10),
+        result?.actions[0],
+      );
+      if (live.current && id === getBusinessId()) setDraft(proposal);
+    } catch (e) {
+      if (live.current)
+        setErr(
+          e instanceof Error ? e.message : "Could not prepare a proposal.",
+        );
+    } finally {
+      if (live.current) setBusy(false);
+    }
+  }
+  const [tip, name, url] = help[source];
+  return (
+    <div className="space-y-4">
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-sm text-emerald-800">
+              {selectedBusiness?.name} · {source}
+            </p>
+            <h1 className="text-2xl font-bold">AI Assistant</h1>
           </div>
-          <p className="mt-4 rounded-2xl bg-amber-50 p-3 text-xs text-amber-800">Use Accounts page for AI account head creation, and Reports page for AI report analysis. Tax/compliance-sensitive work should be reviewed by accountant/CA.</p>
-        </Card>
-      </div>
-      </ClientRequired>
-    </AppShell>
+          <Link className="text-sm underline" href="/transactions">
+            Transaction centre
+          </Link>
+        </div>
+        {opts && (
+          <>
+            <p className="mt-3 text-sm">
+              {tip}{" "}
+              <Link className="text-emerald-800 underline" href={url}>
+                {name}
+              </Link>
+            </p>
+            <form onSubmit={prepare} className="mt-4 space-y-3">
+              <label className="text-sm font-medium">
+                Describe one journal entry
+                <textarea
+                  dir="auto"
+                  className="mt-1 block w-full rounded border border-slate-300 p-3"
+                  rows={2}
+                  maxLength={800}
+                  value={message}
+                  required
+                  onChange={(e) => setMessage(e.target.value)}
+                  disabled={busy || !!draft}
+                  placeholder="Paid rent 2,500 by bank today"
+                />
+              </label>
+              {!draft && (
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    "Paid rent 2,500 by bank today",
+                    "Aaj cash sale 4500",
+                    "آج بینک سے کرایہ ۲۵۰۰ ادا کیا",
+                  ].map((t) => (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="rounded bg-slate-100 px-3 py-2 text-sm"
+                      key={t}
+                      onClick={() => setMessage(t)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
+                {!draft ? (
+                  <>
+                    <Button disabled={busy || !message.trim()}>
+                      {busy ? "Preparing…" : "Preview journal"}
+                    </Button>
+                    <label className="text-xs">
+                      <input
+                        type="checkbox"
+                        checked={useModel}
+                        disabled={busy}
+                        onChange={(e) => setModel(e.target.checked)}
+                      />{" "}
+                      Send description to the configured AI provider for an
+                      extra suggestion
+                    </label>
+                  </>
+                ) : (
+                  !locked && (
+                    <button
+                      className="text-sm underline"
+                      type="button"
+                      onClick={() => {
+                        if (
+                          confirm(
+                            "Discard this unposted proposal and edit the description?",
+                          )
+                        )
+                          setDraft(undefined);
+                      }}
+                    >
+                      Edit description
+                    </button>
+                  )
+                )}
+              </div>
+              <p className="text-xs text-slate-600">
+                Local matching uses this company’s active accounts. A journal
+                does not issue an invoice or allocate a payment. Check the lines
+                before confirming.
+              </p>
+            </form>
+          </>
+        )}
+        {!opts && !err && <p role="status">Checking access…</p>}
+        {err && (
+          <p role="alert" className="mt-3 text-red-800">
+            {err}
+          </p>
+        )}
+      </Card>
+      {opts && draft && (
+        <>
+          {draft.warn.map((w) => (
+            <p className="text-sm text-amber-900" key={w}>
+              {w}
+            </p>
+          ))}
+          <JournalEditor
+            businessId={id}
+            initial={draft}
+            initialOptions={opts}
+            onAttempt={() => setLocked(true)}
+            onAgain={() => {
+              setLocked(false);
+              setDraft(undefined);
+              setMessage("");
+            }}
+          />
+        </>
+      )}
+    </div>
   );
 }

@@ -242,7 +242,7 @@ export default function FirmPage() {
             <Card className="border-slate-200">
               <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Firm billing</p><h2 className="mt-1 text-lg font-semibold">Professional fee receivables</h2><p className="text-sm text-slate-500">Track firm fees, overdue invoices and receipts separately from client sales.</p></div><Link href="/firm/billing" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white">Open firm billing</Link></div>
             </Card>
-            <div id="active-clients" className="grid scroll-mt-36 gap-6">
+            <div id="active-clients" className="grid grid-cols-1 scroll-mt-36 gap-6">
               <Card>
                 <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
                   <div>
@@ -258,8 +258,8 @@ export default function FirmPage() {
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><Input placeholder="Search company, city or industry" aria-label="Search active clients" value={clientSearch} onChange={e=>setClientSearch(e.target.value)} /><span className="text-sm text-slate-500">{visibleClients.length} of {data.clients.length} companies</span></div>
-                <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
-                  <table className="w-full text-left text-sm">
+                <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 focus-visible:outline-emerald-700" role="region" aria-label="Active companies" tabIndex={0}>
+                  <table className="w-full min-w-[36rem] text-left text-sm">
                     <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                       <tr>
                         <th className="px-4 py-3">Client</th>
@@ -336,9 +336,11 @@ export default function FirmPage() {
                   </p>
                 </div>
 
-                <form onSubmit={inviteFirmMember} className="flex w-full gap-2 md:w-auto">
+                <form onSubmit={inviteFirmMember} className="flex w-full flex-col items-start gap-2 sm:flex-row sm:items-stretch md:w-auto">
                   <Input
                     type="email"
+                    aria-label="Partner email"
+                    className="min-w-0"
                     placeholder="partner@email.com"
                     value={memberEmail}
                     onChange={(event) => setMemberEmail(event.target.value)}
@@ -355,9 +357,9 @@ export default function FirmPage() {
                 </form>
               </div>
 
-              <div className="mt-5 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+              <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {data.members.map((member) => (
-                  <div key={member.id} className="rounded-2xl border border-slate-200 p-4">
+                  <div key={member.id} className="min-w-0 [overflow-wrap:anywhere] rounded-2xl border border-slate-200 p-4">
                     <p className="font-semibold text-slate-900">{member.user.name}</p>
                     <p className="text-sm text-slate-500">{member.user.email}</p>
                     <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-emerald-700">

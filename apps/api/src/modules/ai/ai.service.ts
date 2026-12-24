@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { formatISO } from 'date-fns';
 import { AccountingService } from '../accounting/accounting.service';
 import { BusinessesService } from '../businesses/businesses.service';
@@ -22,6 +22,7 @@ export class AiService {
   ) {}
 
   async parseTransaction(userId: string, businessId: string, message: string): Promise<ParseTransactionResult> {
+    if(!(await this.accounting.journalPermission(userId,businessId)).canPost) throw new ForbiddenException('Journal assistance requires posting access.');
     const business = await this.businesses.getAccessibleBusiness(userId, businessId);
 
     if (this.llm.getProvider() === 'mock') return this.fallback.parseTransaction(message) as ParseTransactionResult;

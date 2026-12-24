@@ -75,7 +75,7 @@ export default function Page() {
   );
 }
 function Workspace({ company, kind }: { company: string; kind: string }) {
-  const { selectedBusiness } = useWorkspace();
+  const { selectedBusiness, userId } = useWorkspace();
   const today = new Date(Date.now() + 18000000).toISOString().slice(0, 10);
   const month = String(selectedBusiness?.fiscalYearStartMonth || 7).padStart(
       2,
@@ -108,6 +108,18 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
   const base = "/analysis/businesses/" + company,
     aged = ["receivables", "payables"].includes(kind);
   const title = aged ? "Party" : kind === "centres" ? "Cost centre" : "Account";
+  const storageKey = JSON.stringify(['hisabdost:report-view',userId,company,kind]);
+  function saveView(){
+    try{sessionStorage.setItem(storageKey, JSON.stringify(input));setNotice('Filters saved for this tab and company.')}catch{setError('Unable to save filters in this browser.')}
+  }
+  function loadView(){
+    try{
+      const saved = JSON.parse(sessionStorage.getItem(storageKey)||'null');
+      if(!saved||saved.kind!==kind||typeof saved.filter!=='string'||(saved.filter&&!data?.options.some(o=>o.id===saved.filter))||!['management','ifrs'].includes(saved.basis)||![saved.from,saved.to].every(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)))throw Error();
+      setInput({kind,from:saved.from,to:saved.to,filter:saved.filter,basis:saved.basis});
+      setError('');setNotice('Saved filters restored. Run the report to refresh values.');
+    }catch{setError('No matching saved view in this tab.')}
+  }
   const dirty = JSON.stringify(input) !== JSON.stringify(applied);
   async function run(
     action: "view" | "request" | "export" | "approved" | "rejected",
@@ -298,6 +310,8 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
               </label>
             )}
             <Button type="submit">Run report</Button>
+            {userId&&data&&<><button className={link} type="button" onClick={saveView} disabled={dirty}>Save view</button>
+            <button className={link} type="button" onClick={loadView}>Restore view</button></>}
           </fieldset>
         </form>
       </Card>
