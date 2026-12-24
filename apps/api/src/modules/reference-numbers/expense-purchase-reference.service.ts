@@ -1,3 +1,4 @@
+import { commercialAccountLabel } from '../../common/commercial-purchase.util';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ReferenceNumbersService } from './reference-numbers.service';
@@ -565,7 +566,7 @@ export class ExpensePurchaseReferenceService {
             'Not specified',
 
           account:
-            categoryAccount?.name ||
+            commercialAccountLabel(record.commercialDetails) || categoryAccount?.name ||
             'Account not found',
 
           paymentMethod:
@@ -580,6 +581,8 @@ export class ExpensePurchaseReferenceService {
               ? 'Purchase'
               : 'Expense'),
 
+          supplierReference: record.supplierReference || null,
+          dueDate: record.dueDate || null,
           amount:
             this.numberValue(
               record.amount,

@@ -79,17 +79,19 @@ export class PartySubledgersService {
     const end = nextDay(asOf);
     const [parties, accounts] = await Promise.all([partyRows(tx,businessId,kind),tx.account.findMany({where:{businessId},select:{id:true,code:true,name:true,type:true,parentAccountId:true}})]);
     const ids = controlAccountIds(accounts,kind);
-    const [lines,splits,settlements,invoices,refs,glAggregate,foreignLinks] = await Promise.all([
+    const [lines,splits,settlements,invoices,expenses,refs,glAggregate,foreignLinks] = await Promise.all([
       tx.journalLine.findMany({where:{accountId:{in:ids},journalEntry:{...balanceJournalFilter,businessId,entryDate:{lt:end}}},include:{account:{select:{code:true,name:true}},journalEntry:{include:{accountingPeriod:{select:{status:true}}}}},orderBy:[{journalEntry:{entryDate:'asc'}},{id:'asc'}]}),
       tx.partyOpeningSplit.findMany({where:{businessId,partyKind:kind}}),
       tx.partySettlement.findMany({where:{businessId,partyKind:kind,effectiveDate:{lt:end}},orderBy:[{effectiveDate:'asc'},{id:'asc'}]}),
       kind==='customer'?tx.invoice.findMany({where:{businessId},select:{id:true,customerId:true,dueDate:true,status:true}}):Promise.resolve([]),
+      kind==='vendor'?tx.expense.findMany({where:{businessId,kind:{in:['purchase','expense']},dueDate:{not:null}},select:{id:true,vendorId:true,dueDate:true,kind:true}}):Promise.resolve([]),
       tx.businessReference.findMany({where:{businessId,entityType:{in:['journal','invoice','receipt','payment','purchase','expense']}},select:{entityType:true,entityId:true,referenceNo:true}}),
       tx.journalLine.aggregate({where:{accountId:{in:ids},journalEntry:{...balanceJournalFilter,businessId,entryDate:{lt:end}}},_sum:{debit:true,credit:true}}),
       tx.journalLine.count({where:{accountId:{in:ids},journalEntry:{...balanceJournalFilter,businessId:{not:businessId},entryDate:{lt:end}}}}),
     ]);
     const partiesMap = new Map(parties.map(p=>[p.id,p]));
     const invoiceMap = new Map(invoices.map(i=>[i.id,i]));
+    const expenseMap = new Map(expenses.map(i=>[i.id,i]));
     const refMap = new Map(refs.map(r=>[`${r.entityType}:${r.entityId}`,r.referenceNo]));
     const lineMap = new Map(lines.map(l=>[l.id,l]));
     const splitsByLine = new Map<string,typeof splits>();
@@ -114,8 +116,10 @@ export class PartySubledgersService {
         let dueDate:string|null=null,dueBasis='Not recorded';
         if(v.gt(0)) {
           const invoice=j.sourceType==='invoice'&&j.sourceId?invoiceMap.get(j.sourceId):undefined;
+          const supplierBill=j.sourceId&&['purchase','expense'].includes(j.sourceType)?expenseMap.get(j.sourceId):undefined;
           if(split?.dueDate) { dueDate=split.dueDate.toISOString().slice(0,10); dueBasis='Opening balance due date'; }
           else if(invoice?.dueDate&&invoice.customerId===partyId) {dueDate=invoice.dueDate.toISOString().slice(0,10);dueBasis='Invoice due date';}
+          else if(supplierBill?.dueDate&&supplierBill.kind===j.sourceType&&supplierBill.vendorId===partyId) {dueDate=supplierBill.dueDate.toISOString().slice(0,10);dueBasis='Supplier bill due date';}
           else if(!opening&&party.paymentTermsDays!==null) {dueDate=new Date(dateOnly(date).getTime()+party.paymentTermsDays*dayMs).toISOString().slice(0,10);dueBasis='Estimated from current party terms';}
         }
         const item:Item={lineId:line.id,partyId,date,journalReference:je,reference,narration:j.narration,accountCode:line.account.code,accountName:line.account.name,sourceType:j.sourceType,value:v,remaining:v.abs(),dueDate,dueBasis,openingSplit:!!split,canRemoveOpening:!!split&&editable};

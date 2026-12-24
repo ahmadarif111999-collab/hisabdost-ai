@@ -1,3 +1,4 @@
+import { commercialAccountLabel } from '../../common/commercial-purchase.util';
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -27,6 +28,8 @@ type RegisterFilters = {
 type RegisterRow = {
   reference: string;
   journalReference: string;
+  supplierReference: string;
+  dueDate: string;
   date: string;
   vendor: string;
   account: string;
@@ -352,6 +355,8 @@ export class ExpensePurchaseRegistersService {
               ] || 'Not assigned'
             : 'Not assigned',
 
+          supplierReference: expense.supplierReference || '',
+          dueDate: expense.dueDate ? this.pakistanDate(expense.dueDate) : '',
           date: this.pakistanDate(
             expense.expenseDate,
           ),
@@ -361,7 +366,7 @@ export class ExpensePurchaseRegistersService {
             'Not specified',
 
           account:
-            categoryAccount?.name ||
+            commercialAccountLabel(expense.commercialDetails) || categoryAccount?.name ||
             'Account not found',
 
           description:
@@ -369,9 +374,8 @@ export class ExpensePurchaseRegistersService {
             'No description',
 
           paymentMethod:
-            this.paymentMethodLabel(
-              paymentAccount,
-            ),
+            expense.commercialDetails && typeof expense.commercialDetails === 'object' && !Array.isArray(expense.commercialDetails) && expense.commercialDetails.paymentMode === 'payable'
+              ? 'Payable' : this.paymentMethodLabel(paymentAccount),
 
           amount: Number(
             expense.amount || 0,
@@ -717,6 +721,7 @@ export class ExpensePurchaseRegistersService {
             row.reference,
             row.journalReference,
             row.documentReference,
+            row.supplierReference,
           ].some((value) => {
             const candidate = this.normalized(value);
             return /^(exp|pur|je|doc)-\d{4}-\d{6,}$/i.test(reference)
@@ -732,6 +737,8 @@ export class ExpensePurchaseRegistersService {
           ![
             row.reference,
             row.journalReference,
+            row.supplierReference,
+            row.dueDate,
             row.date,
             row.vendor,
             row.account,
@@ -949,6 +956,8 @@ export class ExpensePurchaseRegistersService {
           'Created By',
           'Approved By',
           'Status',
+          'Supplier Invoice No.',
+          'Due Date',
         ],
         style: 1,
       },
@@ -975,6 +984,8 @@ export class ExpensePurchaseRegistersService {
             row.createdBy,
             row.approvedBy,
             row.status,
+            row.supplierReference,
+            row.dueDate,
           ] as XlsxValue[],
           style: 4,
         }),

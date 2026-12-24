@@ -315,10 +315,16 @@ model Expense {
   taxAmount         Decimal  @default(0)
   description       String?
   documentId        String?
+  dueDate           DateTime?
+  supplierReference String?
+  supplierReferenceKey String?
+  commercialDetails Json?
   status            String   @default("posted")
   createdAt         DateTime @default(now())
   business          Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   vendor            Vendor?  @relation(fields: [vendorId], references: [id])
+
+  @@unique([businessId, vendorId, supplierReferenceKey], map: "Expense_businessId_vendorId_supplierReferenceKey_key")
 }
 
 model Payment {

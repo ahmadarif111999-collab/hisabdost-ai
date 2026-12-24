@@ -153,7 +153,9 @@ export class AccountingService {
   }
 
   async createPurchase(userId: string, businessId: string, dto: CreatePurchaseDto) {
-    await this.businesses.getAccessibleBusiness(userId, businessId);
+    const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
+    const permission = this.journalAccess(access);
+    if (!permission.canPost) throw new ForbiddenException('Authorized accounting access is required to post purchase and expense vouchers.');
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
     positiveAmount(dto.amount);
@@ -161,6 +163,7 @@ export class AccountingService {
       () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
       async (tx, period) => {
 
+        await lockDimensions(tx,businessId);
         const accounts = await this.getAccountsMap(businessId, tx);
         const paymentMethod = dto.paymentMethod || 'cash';
 
@@ -176,6 +179,8 @@ export class AccountingService {
         if (purchaseAccount.type !== 'EXPENSE' && purchaseAccount.type !== 'ASSET') {
           throw new BadRequestException('Purchase account must be expense or asset');
         }
+
+        if (!permission.canPostReviewAccounts && (purchaseAccount.requiresReview || creditAccount.requiresReview)) throw new ForbiddenException('A firm accountant must post accounts flagged for review.');
 
         const vendor = dto.vendorName ? await findOrCreatePostingParty(tx, businessId, userId, 'vendor', dto.vendorName) : null;
 
@@ -257,7 +262,9 @@ export class AccountingService {
   }
 
   async createExpense(userId: string, businessId: string, dto: CreateExpenseDto) {
-    await this.businesses.getAccessibleBusiness(userId, businessId);
+    const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
+    const permission = this.journalAccess(access);
+    if (!permission.canPost) throw new ForbiddenException('Authorized accounting access is required to post purchase and expense vouchers.');
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
     positiveAmount(dto.amount);
@@ -265,6 +272,7 @@ export class AccountingService {
       () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
       async (tx, period) => {
 
+        await lockDimensions(tx,businessId);
         const accounts = await this.getAccountsMap(businessId, tx);
         const paymentMethod = dto.paymentMethod || 'cash';
 
@@ -282,6 +290,8 @@ export class AccountingService {
         if (expenseAccount.type !== 'EXPENSE') {
           throw new BadRequestException('Expense account must be an expense account');
         }
+
+        if (!permission.canPostReviewAccounts && (expenseAccount.requiresReview || creditAccount.requiresReview)) throw new ForbiddenException('A firm accountant must post accounts flagged for review.');
 
         const vendor = dto.vendorName ? await findOrCreatePostingParty(tx, businessId, userId, 'vendor', dto.vendorName) : null;
 
