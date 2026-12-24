@@ -16,10 +16,13 @@ export class RegisterDto {
   password!: string;
 }
 
-export class LoginDto {
+export class RecoveryRequestDto {
   @IsEmail()
+  @MaxLength(254)
   email!: string;
+}
 
+export class LoginDto extends RecoveryRequestDto {
   @IsString()
   password!: string;
 }

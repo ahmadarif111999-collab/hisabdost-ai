@@ -131,8 +131,9 @@ function LoginForm() {
           <p className="mb-4 text-xs text-slate-600">Official partner login · <a href={partnerLogin} className="break-all font-semibold text-emerald-800 underline">hisabdost-ai-web.vercel.app/login</a></p>
           <form onSubmit={submit} className="space-y-4">
             <div>
-              <label className="mb-1 block text-sm font-semibold text-slate-700">Email</label>
+              <label htmlFor="partner-email" className="mb-1 block text-sm font-semibold text-slate-700">Email</label>
               <input
+                id="partner-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -145,8 +146,9 @@ function LoginForm() {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-semibold text-slate-700">Password</label>
+              <label htmlFor="partner-password" className="mb-1 block text-sm font-semibold text-slate-700">Password</label>
               <input
+                id="partner-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -161,7 +163,7 @@ function LoginForm() {
             {error && (
               <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 {error}
-                <p className="mt-2 text-xs">If you never set an individual password, ask the firm administrator for a private recovery code. Keep passwords and codes out of group chats.</p>
+                <p className="mt-2 text-xs">Check the email on your firm membership. If you need a password, use the private code option below.</p>
               </div>
             )}
 
@@ -173,7 +175,11 @@ function LoginForm() {
               {loading ? 'Signing in...' : 'Login'}
             </button>
           </form>
-          <Link href="/recover" className="mt-4 block text-sm font-medium text-emerald-700 underline">Recover access with a private code</Link>
+          <div className="mt-5 border-t border-slate-200 pt-4 text-sm">
+            <h3 className="font-semibold">First time here or forgot your password?</h3>
+            <p className="my-2 text-slate-600">Partners can use a private 15-minute code to set their own password. Open recovery to see available options.</p>
+            <Link href="/recover" className="font-medium text-emerald-800 underline">Recover access with a private code</Link>
+          </div>
 
           <div className="mt-5 rounded-2xl bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-800">
             Use dummy data only during beta testing.
