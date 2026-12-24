@@ -40,7 +40,10 @@ export function Commands({
     search = useRef<HTMLInputElement>(null);
   const term = q.trim().toLowerCase();
   function open(next: string) {
-    if(next===mode){search.current?.focus();return;}
+    if (next === mode) {
+      search.current?.focus();
+      return;
+    }
     setMode(next);
     setQ("");
     setIndex(0);
@@ -61,7 +64,7 @@ export function Commands({
     }
     document.addEventListener("keydown", handle);
     return () => document.removeEventListener("keydown", handle);
-  }, []);
+  }, [mode]);
   useEffect(() => {
     if (!mode) return;
     const el = dialog.current!;
