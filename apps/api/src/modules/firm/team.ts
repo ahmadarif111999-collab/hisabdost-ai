@@ -34,6 +34,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { BusinessesService } from "../businesses/businesses.service";
 import { matchingIdentities } from "../auth/identity";
 import { invitationMailbox } from "./team-mail";
+import { directoryGrants } from "../businesses/directory-access";
 
 type Tx = Prisma.TransactionClient;
 const roles = [
@@ -83,10 +84,11 @@ const roles = [
     label: "Client staff",
     defaults:
       "One company and its dashboard. No journal voucher posting. Company report policy applies.",
-    extras: ["ANALYSIS", "ANALYSIS_EXPORT"],
+    extras: [...Object.keys(directoryGrants), "ANALYSIS", "ANALYSIS_EXPORT"],
   },
 ];
 const capabilities: Record<string, string> = {
+  ...directoryGrants,
   FIRM_BILLING: "Manage firm billing and receipts",
   TEMPLATES: "Edit firm cost centre templates",
   ANALYSIS: "View comparative, ageing, ledger and cost centre reports",
@@ -121,7 +123,7 @@ class Invite extends Authorize {
   designation!: string;
   @IsArray()
   @ArrayUnique()
-  @ArrayMaxSize(4)
+  @ArrayMaxSize(5)
   @IsString({ each: true })
   extraAccess!: string[];
 }
@@ -132,7 +134,7 @@ class Manage extends Authorize {
   @IsOptional()
   @IsArray()
   @ArrayUnique()
-  @ArrayMaxSize(4)
+  @ArrayMaxSize(5)
   @IsString({ each: true })
   extraAccess?: string[];
   @IsOptional()

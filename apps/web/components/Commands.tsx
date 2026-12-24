@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import { api, getBusinessId } from "@/lib/api";
-type Route = { label: string; href: string };
+import { findPages, type Destination as Route } from "@/lib/navigation";
 const create: Route[] = [
   ["Journal voucher", "/journal-voucher"],
   ["Sales invoice", "/invoices/new"],
@@ -39,6 +39,11 @@ export function Commands({
   const dialog = useRef<HTMLDialogElement>(null),
     search = useRef<HTMLInputElement>(null);
   const term = q.trim().toLowerCase();
+  const pages = findPages(routes.filter(r =>
+    canPost || !["/invoices/new", "/journal-voucher", "/transactions/paid-sale",
+      "/purchases/new", "/expenses/new", "/treasury-voucher"].includes(r.href)
+  ), term);
+  const guideQuestion = /\b(where|how|kahan|kidhar|dikhao|open|find|show|khol)\b|\?/.test(term);
   function open(next: string) {
     if (next === mode) {
       search.current?.focus();
@@ -63,7 +68,12 @@ export function Commands({
       }
     }
     document.addEventListener("keydown", handle);
-    return () => document.removeEventListener("keydown", handle);
+    const guide = () => open("Search");
+    window.addEventListener("hisabdost-guide", guide);
+    return () => {
+      document.removeEventListener("keydown", handle);
+      window.removeEventListener("hisabdost-guide", guide);
+    };
   }, [mode]);
   useEffect(() => {
     if (!mode) return;
@@ -88,7 +98,7 @@ export function Commands({
   useEffect(() => {
     setHits([]);
     setNote("");
-    if (mode !== "Search" || !canPost || term.length < 2) return;
+    if (mode !== "Search" || !canPost || term.length < 2 || guideQuestion) return;
     const stop = new AbortController();
     const timer = setTimeout(() => {
       setNote("Searching…");
@@ -111,7 +121,7 @@ export function Commands({
       stop.abort();
       clearTimeout(timer);
     };
-  }, [company, term, canPost, mode]);
+  }, [company, term, canPost, mode, guideQuestion]);
   const options =
     mode === "Create"
       ? firm
@@ -121,11 +131,10 @@ export function Commands({
         : canPost
           ? create
           : []
-      : routes.filter((r) => !create.some((c) => c.href === r.href) || canPost);
-  const links = [
-    ...hits,
-    ...options.filter((r) => r.label.toLowerCase().includes(term)),
-  ];
+      : [];
+  const links = mode === "Create"
+    ? options.filter(r => r.label.toLowerCase().includes(term))
+    : [...pages, ...hits];
   const selected = Math.min(index, Math.max(links.length - 1, 0));
   const close = () => {
     dialog.current?.close();
@@ -138,10 +147,17 @@ export function Commands({
           className="rounded border border-white/30 px-2 py-2 hover:bg-white/10"
           type="button"
           key={x}
+          aria-label={x}
           title={x === "Search" ? "Ctrl + K" : "Alt + N"}
           onClick={() => open(x)}
         >
-          {x}
+          {x === "Search" ? (
+            <span className="flex items-center gap-3">
+              <span className="xl:hidden">Search</span>
+              <span className="hidden xl:inline">Find a page or record…</span>
+              <kbd className="hidden text-slate-300 xl:inline">Ctrl K</kbd>
+            </span>
+          ) : x}
         </button>
       ))}
       <dialog
@@ -163,9 +179,7 @@ export function Commands({
           maxLength={72}
           className="w-full rounded border px-3 py-2 text-base"
           placeholder={
-            mode === "Search" && canPost
-              ? "Page, name, account code or reference"
-              : "Find a page"
+            mode === "Search" ? "Where is the invoice register?" : "Find a command"
           }
           onChange={(e) => {
             setHits([]);
@@ -189,7 +203,11 @@ export function Commands({
           }}
         />
         <p role="status" className="my-2 text-slate-600">
-          {!firm && !company
+          {mode === "Search" && term && pages.length
+            ? "Choose a page or press Enter to open the highlighted result."
+            : mode === "Search" && guideQuestion && !pages.length
+            ? "No matching page in this workspace. Try a shorter question."
+            : !firm && !company
             ? "Select a company to see records."
             : !firm && canPost === undefined
               ? "Checking access…"
@@ -209,6 +227,7 @@ export function Commands({
               href={r.href}
               onClick={close}
             >
+              {r.section && <span className="mr-2 text-xs text-slate-500">{r.section} ›</span>}
               {r.label}
             </Link>
           ))}

@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BusinessesService } from './businesses.service';
+import { clientCanEdit, partyGrant } from './directory-access';
 import { cleanPartyName, lockPartyMaster, partyKey, partyKind, partyRows, PartyKind } from '../../common/party-master.util';
 
 const textFields = ['code', 'contactPerson', 'phone', 'email', 'ntn', 'strn', 'address', 'defaultAccountId'] as const;
@@ -30,9 +31,8 @@ function profile(body: unknown): Profile {
   data.paymentTermsDays = (terms as number | null | undefined) ?? null;
   return data;
 }
-const writableClientRoles = ['CLIENT_OWNER', 'CLIENT_MANAGER'];
-function canManage(access: Awaited<ReturnType<BusinessesService['getUserAccessForBusiness']>>) {
-  return Boolean(access.firmMembership || (access.clientMembership && writableClientRoles.includes(access.clientMembership.role)));
+function canManage(access: Awaited<ReturnType<BusinessesService['getUserAccessForBusiness']>>, kind: PartyKind) {
+  return Boolean(access.firmMembership || clientCanEdit(access.clientMembership, partyGrant(kind)));
 }
 // The current ledger identifies receivables/payables through the existing control codes.
 // Include active, approved descendants only; do not offer cash, bank, inventory or unrelated liabilities.
@@ -58,13 +58,13 @@ export class PartyMastersService {
       partyRows(this.prisma, businessId, kind),
       eligibleAccounts(this.prisma, businessId, kind),
     ]);
-    return { businessId, kind, canManage: canManage(access), rows, accounts };
+    return { businessId, kind, canManage: canManage(access, kind), rows, accounts };
   }
 
   async save(userId: string, businessId: string, rawKind: string, body: unknown, id?: string) {
     const kind = partyKind(rawKind);
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
-    if (!canManage(access)) throw new ForbiddenException('Only authorized firm users, client owners and managers can manage parties.');
+    if (!canManage(access, kind)) throw new ForbiddenException('You need permission to manage this directory.');
     const data = profile(body);
     const input = body as Record<string, unknown>;
     // PATCH replaces the editable profile, not accounting or identity fields. Reject incomplete updates.
@@ -76,8 +76,8 @@ export class PartyMastersService {
       const business = await tx.business.findFirst({ where: { id: businessId, status: 'active' }, select: { organizationId: true } });
       if (!business) throw new ForbiddenException('Business is not accessible.');
       const firm = access.firmMembership && await tx.organizationMember.findFirst({ where: { userId, organizationId: business.organizationId, status: 'active' } });
-      const client = await tx.businessMember.findFirst({ where: { businessId, userId, status: 'active', role: { in: writableClientRoles } } });
-      if (!firm && !client) throw new ForbiddenException('Party management access is required.');
+      const client = await tx.businessMember.findFirst({ where: { businessId, userId, status: 'active' } });
+      if (!firm && !clientCanEdit(client, partyGrant(kind))) throw new ForbiddenException('Party management access is required.');
       const rows = await partyRows(tx, businessId, kind);
       const previous = id ? rows.find(row => row.id === id) : undefined;
       if (id && !previous) throw new NotFoundException('Party not found in this company.');

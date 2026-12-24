@@ -5,9 +5,9 @@ import { lockDimensions } from '../../common/accounting-dimensions.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BusinessesService } from './businesses.service';
 
-const roles = ['CLIENT_OWNER', 'CLIENT_MANAGER'];
+import { clientCanEdit } from './directory-access';
 function allowed(access: Awaited<ReturnType<BusinessesService['getUserAccessForBusiness']>>) {
-  return Boolean(access.firmMembership || (access.clientMembership && roles.includes(access.clientMembership.role)));
+  return Boolean(access.firmMembership || clientCanEdit(access.clientMembership, 'CENTRE_EDIT'));
 }
 function parse(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('Invalid cost centre details.');
@@ -69,8 +69,8 @@ export class CostCentresService {
       const business=await tx.business.findFirst({where:{id:businessId,status:'active'},select:{organizationId:true}});
       if(!business)throw new ForbiddenException('Business is not accessible.');
       const firm=access.firmMembership&&await tx.organizationMember.findFirst({where:{userId,organizationId:business.organizationId,status:'active'}});
-      const client=await tx.businessMember.findFirst({where:{businessId,userId,status:'active',role:{in:roles}}});
-      if(!firm&&!client)throw new ForbiddenException('Cost centre management access is required.');
+      const client=await tx.businessMember.findFirst({where:{businessId,userId,status:'active'}});
+      if (!firm && !clientCanEdit(client, 'CENTRE_EDIT')) throw new ForbiddenException('Cost centre management access is required.');
       return importCentres(tx,business.organizationId,businessId,userId,selection);
     },{maxWait:5000,timeout:20000});
   }
@@ -85,8 +85,8 @@ export class CostCentresService {
       const business = await tx.business.findFirst({ where: { id: businessId, status: 'active' }, select: { organizationId: true } });
       if (!business) throw new ForbiddenException('Business is not accessible.');
       const firm = access.firmMembership && await tx.organizationMember.findFirst({ where: { userId, organizationId: business.organizationId, status: 'active' } });
-      const client = await tx.businessMember.findFirst({ where: { businessId, userId, status: 'active', role: { in: roles } } });
-      if (!firm && !client) throw new ForbiddenException('Cost centre management access is required.');
+      const client = await tx.businessMember.findFirst({ where: { businessId, userId, status: 'active' } });
+      if (!firm && !clientCanEdit(client, 'CENTRE_EDIT')) throw new ForbiddenException('Cost centre management access is required.');
       const rows = await tx.costCentre.findMany({ where: { businessId } });
       const previous = id ? rows.find(row => row.id === id) : undefined;
       if (id && !previous) throw new NotFoundException('Cost centre not found in this company.');
