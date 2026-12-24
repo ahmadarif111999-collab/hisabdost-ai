@@ -6,7 +6,6 @@ export const PROBIZ_FIRM = {
   firmUserLimit: 5,
 };
 
-export const PROBIZ_PARTNER_PASSWORD = 'Probiz01';
 
 export const PROBIZ_PARTNERS = [
   {

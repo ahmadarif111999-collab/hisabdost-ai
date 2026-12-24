@@ -75,7 +75,6 @@ cp apps/web/.env.example apps/web/.env.local
 
 pnpm db:generate
 pnpm db:migrate
-pnpm db:seed
 
 pnpm dev
 ```
@@ -87,14 +86,7 @@ Frontend: http://localhost:3000
 Backend:  http://localhost:4000/health
 ```
 
-Demo login:
-
-```txt
-Email: demo@pakbooks.ai
-Password: password123
-```
-
-After login, go to **Firm Dashboard** and add your first real client company. The seed creates only the firm owner and firm workspace, not sample clients.
+Accounts require individual credentials and separately provisioned membership. Use only a disposable local database for development.
 
 ## Important local reset after schema change
 
@@ -105,7 +97,6 @@ docker compose down -v
 docker compose up -d
 pnpm db:generate
 pnpm db:migrate
-pnpm db:seed
 ```
 
 ## AI setup
@@ -208,7 +199,6 @@ docker compose down -v
 docker compose up -d
 pnpm db:generate
 pnpm db:migrate
-pnpm db:seed
 pnpm dev
 ```
 

@@ -120,7 +120,7 @@ export default function LoginPage() {
             </p>
             <h2 className="mt-2 text-2xl font-bold text-slate-900">HisabDost AI</h2>
             <p className="mt-2 text-sm text-slate-500">
-              Enter the email and password shared by the firm. Demo login has been removed.
+              Use your individual email and password. Contact your firm administrator if you need to recover access.
             </p>
           </div>
 
