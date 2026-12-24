@@ -1,3 +1,4 @@
+import { commercialContact, readCommercialContact } from '../../common/commercial-contact';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -52,7 +53,8 @@ export class CommercialPurchasesService {
     return {...meta, vendors, costCentres, documents, accounts: purchaseOptions(accounts, firm)};
   }
 
-  async create(userId: string, businessId: string, dto: CommercialPurchaseDto) {
+  async create(userId: string, businessId: string, dto: CommercialPurchaseDto,
+    onPosted?: (tx: Prisma.TransactionClient, id: string, reference: string, journal: string) => Promise<void>) {
     const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
     const { firm, canPost } = permissions(access);
     if (!canPost) throw new ForbiddenException('Authorized accounting access is required to post purchase and expense vouchers.');
@@ -104,7 +106,7 @@ export class CommercialPurchasesService {
           const docs=await tx.$queryRaw<Array<{linkedEntityId:string|null;fileType:string|null}>>`SELECT "linkedEntityId", "fileType" FROM "Document" WHERE "id"=${dto.documentId} AND "businessId"=${businessId} FOR UPDATE`;
           if (docs.length!==1 || docs[0].fileType==='application/x-hisabdost-manual-resolution' || docs[0].linkedEntityId || await tx.expense.findFirst({where:{businessId,documentId:dto.documentId}})) throw new BadRequestException('Select an unused supporting document in this company.');
         }
-        const details={version:1,subtotal:subtotal.toFixed(2),discount:discount.toFixed(2),tax:tax.toFixed(2),total:total.toFixed(2),taxTreatment:dto.taxTreatment,paymentMode:dto.paymentMode,paymentAccount:payment.code+' — '+payment.name,currency:access.business.baseCurrency,lines:snapshots,notes:dto.notes?.trim()||null};
+        const details={version:1,contactAtPosting:commercialContact(access.business,vendor),subtotal:subtotal.toFixed(2),discount:discount.toFixed(2),tax:tax.toFixed(2),total:total.toFixed(2),taxTreatment:dto.taxTreatment,paymentMode:dto.paymentMode,paymentAccount:payment.code+' — '+payment.name,currency:access.business.baseCurrency,lines:snapshots,notes:dto.notes?.trim()||null};
         const expense=await tx.expense.create({data:{businessId,vendorId:vendor?.id,kind:dto.kind,expenseDate:date,dueDate,supplierReference:reference,supplierReferenceKey:key,
           categoryAccountId:snapshots.find(r=>Number(r.total)>0)!.accountId,paymentAccountId:payment.id,amount:total,taxAmount:tax,description:dto.notes?.trim()||snapshots[0].description,documentId:dto.documentId||null,commercialDetails:details}});
         const voucherReference=await newPostingReference(tx,this.references,businessId,dto.kind,expense.id,date);
@@ -112,6 +114,7 @@ export class CommercialPurchasesService {
         const journalReference=await newPostingReference(tx,this.references,businessId,'journal',entry.id,date);
         if (dto.documentId) await tx.document.update({where:{id:dto.documentId},data:{linkedEntityId:expense.id,linkedEntityType:dto.kind}});
         await tx.auditLog.create({data:{businessId,organizationId:access.business.organizationId,userId,action:'COMMERCIAL_'+dto.kind.toUpperCase()+'_POSTED',entityType:'Expense',entityId:expense.id,afterJson:{voucherReference,journalReference,details,supplierReference:reference,vendorId:vendor?.id||null}}});
+        if (onPosted) await onPosted(tx, expense.id, voucherReference, journalReference);
         return {id:expense.id,referenceNo:voucherReference,journalReference,kind:dto.kind,total:total.toFixed(2)};
       });
   }
@@ -132,7 +135,8 @@ export class CommercialPurchasesService {
     const ref=await this.prisma.businessReference.findFirst({where:{businessId,entityType:kind,referenceNo}});
     const row=ref?await this.prisma.expense.findFirst({where:{businessId,kind,id:ref.entityId}}):null;
     if (!row) throw new NotFoundException('Voucher not found in this company.');
-    const vendor=row.vendorId?await this.prisma.vendor.findFirst({where:{businessId,id:row.vendorId},select:{name:true,address:true,code:true}}):null;
+    const contact=readCommercialContact(row.commercialDetails,row.vendorId);
+    const vendor=contact ? contact.party : row.vendorId?await this.prisma.vendor.findFirst({where:{businessId,id:row.vendorId},select:{name:true,address:true,code:true}}):null;
     const entries=await this.prisma.journalEntry.findMany({where:{businessId,sourceType:kind,sourceId:row.id},select:{id:true,entryDate:true,status:true}});
     const refs=await this.references.ensureMany(businessId,'journal',entries.map(e=>({id:e.id,date:e.entryDate})));
     const account=await this.prisma.account.findFirst({where:{businessId,id:row.categoryAccountId},select:{name:true,code:true}});
@@ -140,7 +144,7 @@ export class CommercialPurchasesService {
     const document=row.documentId?await this.prisma.document.findFirst({where:{businessId,id:row.documentId},select:{id:true,createdAt:true,originalFilename:true}}):null;
     const documentReference=document?(await this.references.ensureMany(businessId,'document',[{id:document.id,date:document.createdAt}]))[document.id]:null;
     return {referenceNo,kind,expenseDate:row.expenseDate,dueDate:row.dueDate,supplierReference:row.supplierReference,amount:row.amount,taxAmount:row.taxAmount,description:row.description,status:row.status,details:row.commercialDetails,vendor,
-      company:{name:business.legalName||business.name,currency:business.baseCurrency},legacyAccount:account,legacyPayment:payment,
+      contactSource:contact?'posting':'current',company:contact?.company ?? {name:business.legalName||business.name,currency:business.baseCurrency},legacyAccount:account,legacyPayment:payment,
       document:document?{referenceNo:documentReference,filename:document.originalFilename}:null,journals:entries.map(e=>({referenceNo:refs[e.id],status:e.status}))};
   }
 }

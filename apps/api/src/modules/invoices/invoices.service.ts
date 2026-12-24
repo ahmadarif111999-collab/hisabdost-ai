@@ -1,3 +1,4 @@
+import { commercialContact, readCommercialContact } from '../../common/commercial-contact';
 import { findOrCreatePostingParty, lockPartyMaster } from '../../common/party-master.util';
 import {
   BadRequestException,
@@ -87,14 +88,22 @@ export class InvoicesService {
     if (!reference) throw new NotFoundException('Invoice not found in this company.');
     const invoice = await this.prisma.invoice.findFirst({where:{businessId,id:reference.entityId},include:{customer:true,items:true}});
     if (!invoice) throw new NotFoundException('Invoice not found in this company.');
+    const posted = await this.prisma.auditLog.findFirst({
+      where: {businessId, entityType:'Invoice', entityId:invoice.id, action:'SALES_INVOICE_POSTED'},
+      orderBy: { createdAt:'asc' }, select: {afterJson:true},
+    });
+    const contact = readCommercialContact(posted?.afterJson, invoice.customerId);
     const entries = await this.prisma.journalEntry.findMany({where:{businessId,sourceType:'invoice',sourceId:invoice.id},select:{id:true,entryDate:true,status:true}});
     const refs = await this.references.ensureMany(businessId,'journal',entries.map(e=>({id:e.id,date:e.entryDate})));
     return {...invoice, invoiceNumber:reference.referenceNo, displayNumber:reference.referenceNo,
-      company:{name:business.legalName||business.name,currency:business.baseCurrency},
+      contactSource: contact ? 'posting' : 'current',
+      customer: contact ? contact.party : invoice.customer?.businessId === businessId ? invoice.customer : null,
+      company:contact?.company ?? {name:business.legalName||business.name,currency:business.baseCurrency},
       journals:entries.map(e=>({referenceNo:refs[e.id],status:e.status}))};
   }
 
-  async create(userId: string, businessId: string, dto: CreateInvoiceDto) {
+  async create(userId: string, businessId: string, dto: CreateInvoiceDto,
+    onPosted?: (tx: Prisma.TransactionClient, id: string, reference: string, journal: string) => Promise<void>) {
     const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
     const firm = Boolean(access.firmMembership && firmRoles.includes(access.firmMembership.role));
     const client = Boolean(access.clientMembership && ['CLIENT_OWNER','CLIENT_MANAGER'].includes(access.clientMembership.role));
@@ -150,7 +159,8 @@ export class InvoicesService {
         await newPostingReference(tx,this.references,businessId,'invoice',invoice.id,invoiceDate,invoiceNumber);
         const entry=await tx.journalEntry.create({data:{businessId,accountingPeriodId:period.id,entryDate:invoiceDate,sourceType:'invoice',sourceId:invoice.id,narration:`Invoice ${invoiceNumber}`,createdById:userId,lines:{create:lines}}});
         const journalReference=await newPostingReference(tx,this.references,businessId,'journal',entry.id,invoiceDate);
-        await tx.auditLog.create({data:{businessId,organizationId:access.business.organizationId,userId,action:'SALES_INVOICE_POSTED',entityType:'Invoice',entityId:invoice.id,afterJson:{invoiceNumber,journalReference,total:total.toString(),tax:tax.toString(),discount:discount.toString()}}});
+        await tx.auditLog.create({data:{businessId,organizationId:access.business.organizationId,userId,action:'SALES_INVOICE_POSTED',entityType:'Invoice',entityId:invoice.id,afterJson:{contactAtPosting:commercialContact(access.business,customer),invoiceNumber,journalReference,total:total.toString(),tax:tax.toString(),discount:discount.toString()}}});
+        if (onPosted) await onPosted(tx, invoice.id, invoiceNumber, journalReference);
         return {...invoice,displayNumber:invoice.invoiceNumber,journalReference,accountingPeriod:{id:period.id,label:period.label,status:period.status}};
       });
   }

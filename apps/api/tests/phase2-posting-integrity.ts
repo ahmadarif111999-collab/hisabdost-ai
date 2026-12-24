@@ -1,3 +1,4 @@
+import { CommercialOrdersService } from '../src/modules/accounting/commercial-orders';
 import { verifyIndividualAccess } from './individual-access';
 import { CommercialPurchasesService } from '../src/modules/accounting/commercial-purchases.service';
 import { CommercialPurchaseDto } from '../src/modules/accounting/dto/commercial-purchase.dto';
@@ -565,6 +566,12 @@ async function main() {
     assert(invoice12Entry.lines.some(l=>l.accountId===invoice12Tax.id&&l.credit.eq(18)));
     assert.equal(invoice12Entry.lines.reduce((n,l)=>n+Number(l.debit)-Number(l.credit),0),0);
     assert.match(invoice12Pair[0].journalReference,/^JE-/);
+    await prisma.customer.update({where:{id:voucherCustomer.id},data:{name:'Changed after issue',address:'Changed address'}});
+    const fixedContact=await invoice12Service.detail(user.id,voucherBusiness.id,invoice12Row.invoiceNumber);
+    assert.equal(fixedContact.contactSource,'posting');
+    assert.equal(fixedContact.customer?.name,voucherCustomer.name);
+    assert.equal(fixedContact.customer?.address,voucherCustomer.address);
+    await prisma.customer.update({where:{id:voucherCustomer.id},data:{name:voucherCustomer.name,address:voucherCustomer.address}});
     const invoice12Statement=await voucherSubledger.read(user.id,voucherBusiness.id,'customer',voucherCustomer.id,pakistanToday());
     assert.equal(invoice12Statement.reconciliation.partyBalance,'323');
     assert.equal(invoice12Statement.reconciliation.unexplainedDifference,'0');
@@ -680,6 +687,46 @@ async function main() {
     assert.equal((await commercial12Service.create(user.id,voucherBusiness.id,commercial12Dto)).id,commercial12Bill.id);
     assert.equal(await voucherCount(),commercial12Before+3);
     console.log('12B.1 supplier bill and expense voucher posting, tax, references, due dates, allocation and replay checks passed.');
+    // 12B.2: an approved source is linked inside the existing financial transaction.
+    const orderAccess = {getVoucherAccess:async(id:string,company:string)=>{
+      assert.equal(company,voucherBusiness.id);
+      return {business:invoice12Business, firmMembership:id===user.id?{role:'FIRM_ACCOUNTANT'}:null,
+        clientMembership:id===staff.id?{role:'CLIENT_OWNER'}:null};
+    }} as unknown as BusinessesService;
+    const orders = new CommercialOrdersService(prisma,orderAccess,refs,invoice12Service,commercial12Service);
+    const orderBase = {kind:'sales_order',partyId:voucherCustomer.id,controlId:invoice12Ar.id,date:pakistanToday(),
+      requestId:randomUUID(),items:[{description:'Order',quantity:2,unitPrice:50,accountId:voucherSales.id,costCentreId:voucherCentre.id}]};
+    const orderCount = await voucherCount();
+    await assert.rejects(orders.save(staff.id,voucherBusiness.id,{...orderBase,partyId:foreignCustomer.id}),/active party/);
+    await assert.rejects(orders.save(staff.id,voucherBusiness.id,{...orderBase,controlId:foreign.id}),/active company/);
+    await assert.rejects(orders.list('unassigned',voucherBusiness.id),/Accounting access/);
+    const order = await orders.save(staff.id,voucherBusiness.id,orderBase);
+    assert.equal((await orders.save(staff.id,voucherBusiness.id,orderBase)).id,order.id);
+    await assert.rejects(orders.save(staff.id,voucherBusiness.id,{...orderBase,notes:'different'}),/different details/);
+    const decide = (id:string,action:string,version:number,reason?:string)=>orders.decide(id,voucherBusiness.id,order.id,{action,version,reason});
+    await decide(staff.id,'submit',1);
+    await assert.rejects(decide(staff.id,'approve',2),/different firm accountant/);
+    await decide(user.id,'reject',2,'Check rate');
+    await assert.rejects(decide(user.id,'convert',3),/changed/);
+    await orders.save(staff.id,voucherBusiness.id,{...orderBase,notes:'Checked'},order.id,3);
+    await assert.rejects(orders.save(staff.id,voucherBusiness.id,orderBase,order.id,3),/latest draft/);
+    await decide(staff.id,'submit',4);
+    await decide(user.id,'approve',5);
+    await decide(user.id,'approve',5);
+    assert.equal(await voucherCount(),orderCount);
+    await assert.rejects(decide(user.id,'convert',6),/no longer open/);
+    await assert.rejects(decide(staff.id,'convert',6),/Firm accounting access/);
+    assert.equal(await voucherCount(),orderCount);
+    await prisma.accountingPeriod.update({where:{id:voucherPeriod.id},data:{status:'OPEN'}});
+    const race=await Promise.all([decide(user.id,'convert',6),decide(user.id,'convert',6)]);
+    assert(race[0]?.postedId&&race[0].postedReference&&race[0].journalReference);
+    assert.equal(race[0].postedId,race[1]?.postedId);
+    assert.equal(await voucherCount(),orderCount+1);
+    assert.equal((await orders.history(user.id,voucherBusiness.id,order.id)).events.length,7);
+    const converted=await prisma.journalEntry.findFirstOrThrow({where:{businessId:voucherBusiness.id,sourceId:race[0].postedId},include:{lines:true}});
+    assert.equal(converted.lines.reduce((n,l)=>n+Number(l.debit)-Number(l.credit),0),0);
+    assert(converted.lines.some(l=>l.costCentreId===voucherCentre.id&&l.credit.eq(100)));
+    console.log('12B.2 order lifecycle, rejection, concurrency, isolation, closed periods and conversion passed.');
     await verifyIndividualAccess(prisma);
     console.log('Phase II posting integrity tests passed on isolated CI PostgreSQL.');
   } finally { await prisma.$disconnect(); }
