@@ -23,6 +23,7 @@ type Table = {
 };
 type Result = {
   businessId: string;
+  maturityKey?: string;
   direct: boolean;
   firm: boolean;
   options: { id: string; label: string }[];
@@ -105,6 +106,9 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
     [busy, setBusy] = useState(false),
     [format, setFormat] = useState("xlsx");
   const lock = useRef(false);
+  const [schedule,setSchedule] = useState<string>();
+  const [portions,setPortions] = useState<string[]>();
+  const scheduleRows = data?.report.tables.find(t => t.title === "Maturity by account")?.rows;
   const base = "/analysis/businesses/" + company,
     aged = ["receivables", "payables"].includes(kind);
   const title = aged ? "Party" : kind === "centres" ? "Cost centre" : "Account";
@@ -124,6 +128,7 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
   async function run(
     action: "view" | "request" | "export" | "approved" | "rejected",
     row?: RequestRow,
+    maturity?: string,
   ) {
     if (lock.current || getBusinessId() !== company) return;
     lock.current = true;
@@ -136,8 +141,10 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
     });
     try {
       if (action === "view") {
-        const r = await api<Result>(base + "/view", post(input));
+        const r = await api<Result>(base + "/view", post({...input,maturity}));
         if (getBusinessId() !== company || r.businessId !== company) return;
+        setSchedule(maturity);
+        setPortions(undefined);
         setData(r);
         setApplied(input);
       } else if (action === "request" || action === "export") {
@@ -146,7 +153,7 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
           post(
             row
               ? { ...row.filtersJson, format: row.format, approval: row.id }
-              : { ...applied, format },
+              : { ...applied, format, maturity:schedule },
           ),
         );
         if (getBusinessId() !== company) return;
@@ -286,7 +293,7 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
                     setInput({ ...input, basis: e.target.value })
                   }
                 >
-                  <option value="ifrs">IFRS-style with notes</option>
+                  <option value="ifrs">IFRS review with comparative notes</option>
                   <option value="management">Management review</option>
                 </select>
               </label>
@@ -349,7 +356,7 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
               </select>
               <Button
                 type="button"
-                disabled={busy}
+                disabled={busy || Boolean(portions)}
                 onClick={() => run(data.direct ? "export" : "request")}
               >
                 {data.direct ? "Download report" : "Request export"}
@@ -359,6 +366,49 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
               </Link>
             </div>
           </div>
+          {data.report.tables.some(t => t.title === "Presentation review") && (
+            <aside className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+              <strong>For accountant review</strong>
+              <p className="mt-1">Compare signed balances, check the opening position and review the disclosure questions below. Other comprehensive income and maturity classifications require supporting records. Export approval does not certify IFRS compliance.</p>
+            </aside>
+          )}
+          {data.maturityKey && scheduleRows && scheduleRows.length > 0 && (
+            <section className="rounded-lg border bg-white p-4 text-sm print:hidden">
+              <h2 className="font-semibold">Current and non-current balances</h2>
+              <p className="my-2 text-slate-600">Use documented settlement terms for each date. Blank amounts stay unclassified. Applying a split updates this report and its downloads only. Running a new report clears the worksheet.</p>
+              {!portions ? <button type="button" className={link} disabled={busy}
+                onClick={() => setPortions(scheduleRows.map(r => typeof r[4] === 'number' ? String(Math.abs(r[4])) : ''))}>
+                Classify balances
+              </button> : (
+                <form onSubmit={event => {
+                  event.preventDefault();
+                  void run('view',undefined,JSON.stringify([data.maturityKey,...portions]));
+                }}>
+                  <p className="mb-2">Enter the current portion as a positive amount, or 0 for entirely non-current. The report retains the original sign and calculates the remainder.</p>
+                  <fieldset disabled={busy} className="max-h-80 overflow-auto rounded border p-2">
+                    {scheduleRows.map(([date,group,account,total],i) => (
+                      <label key={i} className="flex flex-wrap items-center justify-between gap-2 border-b px-2 py-2 last:border-0">
+                        <span className="min-w-0 break-words"><span className="block text-xs text-slate-600">{date} · {group}</span>{account} · {number.format(Number(total))}</span>
+                        <span className="text-xs font-medium">Current portion
+                          <input type="number" className={field} inputMode="decimal" min="0" max={Math.abs(Number(total))} step="0.01"
+                            placeholder="Unclassified" value={portions[i]} onChange={e=>{
+                              const next=portions.slice();
+                              next[i]=e.target.value;
+                              setPortions(next);
+                            }}/>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <div className="mt-3 flex flex-wrap gap-3">
+                    <Button type="submit" disabled={busy}>Apply classifications</Button>
+                    <button type="button" className={link} disabled={busy} onClick={()=>setPortions(undefined)}>Cancel</button>
+                  </div>
+                </form>
+              )}
+              {schedule && !portions && <p className="mt-2 text-emerald-800" role="status">Classifications applied to this report.</p>}
+            </section>
+          )}
           {data.report.tables.map((t) => (
             <section
               key={t.title}

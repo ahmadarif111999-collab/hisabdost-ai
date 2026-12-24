@@ -164,14 +164,15 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
   }, [menu]);
 
   function switchClient(id: string) {
-    if (id === selected || pending || (id && !businesses.some(b => b.id === id))) return;
-    if (id) setBusinessId(id); else clearBusinessId();
+    if (pending || (id && !businesses.some(b => b.id === id))) return;
+    if (id && (firmMode || pathname === '/dashboard')) performance.mark('hd-open-client');
+    if (id !== selected) { if (id) setBusinessId(id); else clearBusinessId(); }
     if (id && firmMode) { setMode('client'); router.push('/dashboard'); }
   }
   function openWorkspace(target: 'firm' | 'client') {
     setMode(target); setMenu(''); router.push(target === 'firm' ? '/firm' : '/dashboard');
   }
-  function logout() { clearToken(); router.replace('/login'); }
+  function logout() { performance.clearMarks('hd-open-client'); clearToken(); router.replace('/login'); }
   if (!ready || (!firmAccess && isFirmPage)) return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
       <div className="max-w-lg rounded-lg border bg-white p-6 text-center shadow-sm" role={error ? 'alert' : 'status'}>
@@ -200,20 +201,20 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
               <span className="grid h-8 w-8 place-items-center rounded-md bg-emerald-200 text-lg font-bold text-[#162c38]">H</span>
               <span><span className="block text-lg font-bold leading-5 tracking-tight">hisabdost.</span><span className="block text-[9px] uppercase tracking-[.2em] text-slate-300">Enterprise</span></span>
             </Link>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+            <div className="hd-selection flex min-w-0 flex-1 flex-wrap items-center gap-3">
               {firmAccess && <div className="flex rounded-md border border-white/20 p-0.5 text-xs" aria-label="Workspace">
                 <button type="button" onClick={() => openWorkspace('firm')} className={`rounded px-3 py-2 ${firmMode ? 'bg-white/[.15] font-semibold text-white' : 'text-slate-300'}`}>Firm</button>
                 <button type="button" onClick={() => openWorkspace('client')} className={`rounded px-3 py-2 ${!firmMode ? 'bg-white/[.15] font-semibold text-white' : 'text-slate-300'}`}>Client books</button>
               </div>}
               <div className="min-w-[12rem] max-w-[20rem] flex-1">
-                <label htmlFor="hd-client" className="block text-[9px] font-semibold uppercase tracking-widest text-slate-300">Selected company</label>
-                <select id="hd-client" value={selected} disabled={pending} onChange={e => switchClient(e.target.value)} className="mt-0.5 w-full truncate rounded border border-white/20 bg-[#223c49] px-2 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-200">
-                  <option value="">Select company</option>{businesses.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                <label htmlFor="hd-client" className="block text-[9px] font-semibold uppercase tracking-widest text-slate-300">{firmMode ? 'Open client books' : 'Selected company'}</label>
+                <select id="hd-client" value={firmMode ? '' : selected} disabled={pending} onChange={e => switchClient(e.target.value)} className="mt-0.5 w-full truncate rounded border border-white/20 bg-[#223c49] px-2 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-200">
+                  <option value="">{firmMode ? 'Open a company…' : 'Select company'}</option>{businesses.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               </div>
               {selectedBusiness && !firmMode && <Link href="/periods" title="Configured fiscal calendar; reports retain their own date filters" className="shrink-0 rounded border border-white/20 px-3 py-2 text-xs text-slate-100 hover:bg-white/10">{fiscalLabel}</Link>}
             </div>
-            <div className="ml-auto flex shrink-0 items-center gap-3 text-sm">
+            <div className="hd-tools ml-auto flex shrink-0 items-center gap-3 text-sm">
               <Commands key={selected+pathname} company={selected} firm={firmMode} routes={groups.flatMap(g=>g.items)}/>
               {selected && <Link href={'/chat?from='+encodeURIComponent(groups.find(g=>g.items.some(i=>matches(i.href)))?.title||'Accounting')} className="font-semibold text-emerald-200 hover:text-white">AI Assistant</Link>}
               <span className="hidden max-w-[8rem] truncate text-slate-300 xl:inline" title={session?.name}>{session?.name}</span>

@@ -776,7 +776,22 @@ export class AccountingService {
     };
     const [balances, performance, purchases, missingDocs, periods, pendingInvoices, pendingAiActions, pendingReportRequests] = await Promise.all([
       this.prisma.journalLine.groupBy({ by: ['accountId'], where: { account: { businessId, isActive: true }, journalEntry: { ...balanceJournalFilter, businessId, entryDate: { lt: end } } }, _sum: { debit: true, credit: true } }),
-      this.prisma.journalLine.findMany({ where: { account: { businessId, type: { in: ['INCOME','EXPENSE'] } }, journalEntry: { ...balanceJournalFilter, businessId, sourceType: { not: 'year_end_close' }, entryDate: { gte: start, lt: end } } }, select: { debit: true, credit: true, account: { select: { type: true } }, journalEntry: { select: { entryDate: true } } } }),
+      // Match balanceJournalFilter, excluding closing transfers. Aggregate
+      // before crossing the database boundary, including inactive GL heads.
+      this.prisma.$queryRaw<Array<{month:string; income:Prisma.Decimal; expenses:Prisma.Decimal}>>`
+        SELECT to_char(j."entryDate", 'YYYY-MM') AS month,
+          SUM(CASE WHEN a.type='INCOME' THEN l.credit-l.debit ELSE 0 END) AS income,
+          SUM(CASE WHEN a.type='EXPENSE' THEN l.debit-l.credit ELSE 0 END) AS expenses
+        FROM "JournalLine" l
+        JOIN "JournalEntry" j ON j.id=l."journalEntryId"
+        JOIN "Account" a ON a.id=l."accountId"
+        WHERE j."businessId"=${businessId} AND a."businessId"=${businessId}
+          AND j.status='POSTED' AND a.type IN ('INCOME','EXPENSE')
+          AND j."sourceType"<>'year_end_close'
+          AND NOT (j."sourceType"='opening_balance' AND j."isSystemGenerated")
+          AND j."entryDate">=${start}::timestamptz AT TIME ZONE 'UTC'
+          AND j."entryDate"<${end}::timestamptz AT TIME ZONE 'UTC'
+        GROUP BY 1`,
       this.prisma.expense.aggregate({ where: { businessId, kind: 'purchase', status: 'posted', expenseDate: { gte: start, lt: end } }, _sum: { amount: true } }),
       this.prisma.expense.count({ where: { businessId, documentId: null } }),
       this.prisma.accountingPeriod.findMany({ where: { businessId, startDate: { lt: end }, endDate: { gte: start } }, orderBy: { startDate: 'asc' }, select: { startDate: true, endDate: true } }),
@@ -797,10 +812,10 @@ export class AccountingService {
     }
     const buckets = new Map(series.map(row => [row.month, row]));
     for (const row of performance) {
-      const bucket = buckets.get(row.journalEntry.entryDate.toISOString().slice(0, 7));
+      const bucket = buckets.get(row.month);
       if (!bucket) continue;
-      if (row.account.type === 'INCOME') bucket.income += Number(row.credit) - Number(row.debit);
-      else bucket.expenses += Number(row.debit) - Number(row.credit);
+      bucket.income = Number(row.income);
+      bucket.expenses = Number(row.expenses);
     }
     for (const row of series) row.profit = row.income - row.expenses;
     const income = series.reduce((sum, row) => sum + row.income, 0);

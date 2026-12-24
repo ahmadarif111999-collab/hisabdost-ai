@@ -18,6 +18,11 @@ type NormalizedFilter = {
   includeZeroBalances: boolean;
 };
 
+type Balance = {
+  id: string; code: string; name: string; type: AccountType; bank: boolean;
+  openingBalance: number; closingBalance: number; periodDebit: number; periodCredit: number;
+};
+
 type StatementColumn = {
   key: string;
   label: string;
@@ -46,7 +51,7 @@ export class FinancialStatementsService {
     private readonly businesses: BusinessesService,
   ) {}
 
-  async preview(userId: string, businessId: string, dto: FinancialStatementFilterDto) {
+  async preview(userId: string, businessId: string, dto: FinancialStatementFilterDto, includeOpening = false) {
     const business = await this.businesses.getAccessibleBusiness(userId, businessId);
 
     const filters = this.normalizeFilters(
@@ -56,14 +61,18 @@ export class FinancialStatementsService {
     );
 
     const profitLoss = await this.statementOfProfitOrLoss(business.name, businessId, filters);
-    const financialPosition = await this.statementOfFinancialPosition(
+    const balances = await this.accountBalances(businessId, filters.startDate, filters.endDate);
+    const financialPosition = this.statementOfFinancialPosition(business.name, filters, balances);
+    // Reuse the signed balances just before the first day. Never add
+    // carry-forward snapshots to posted history a second time.
+    const openingPosition = includeOpening ? this.statementOfFinancialPosition(
       business.name,
-      businessId,
-      filters,
-    );
+      {...filters, endDate: new Date(Date.parse(filters.startDate)-86400000).toISOString().slice(0,10)},
+      balances.map(b => ({...b, closingBalance:b.openingBalance})),
+    ) : undefined;
     const cashFlows = await this.statementOfCashFlows(business.name, businessId, filters);
     const changesInEquity = await this.statementOfChangesInEquity(
-      business.name,
+      balances, business.name,
       businessId,
       filters,
     );
@@ -81,6 +90,7 @@ export class FinancialStatementsService {
         endDateDisplay: formatPakistanDate(filters.endDate),
         includeZeroBalances: filters.includeZeroBalances,
       },
+      openingPosition,
       statements: [financialPosition, profitLoss, cashFlows, changesInEquity, notes],
     };
   }
@@ -144,7 +154,8 @@ export class FinancialStatementsService {
       .map((row) => ({
         code: row.code,
         account: row.account,
-        amount: Math.abs(row.amount),
+        // A credit balance reduces expenses, including a refund or reversal.
+        amount: row.amount,
       }))
       .sort((a, b) => a.code.localeCompare(b.code));
 
@@ -199,12 +210,9 @@ export class FinancialStatementsService {
     };
   }
 
-  private async statementOfFinancialPosition(
-    clientName: string,
-    businessId: string,
-    filters: NormalizedFilter,
-  ): Promise<Statement> {
-    const balances = await this.accountBalances(businessId, filters.startDate, filters.endDate);
+  private statementOfFinancialPosition(
+    clientName: string, filters: NormalizedFilter, balances: Balance[],
+  ): Statement {
     const unclosedProfit = balances.reduce((sum, row) => sum + (row.type === 'INCOME' ? row.closingBalance : row.type === 'EXPENSE' ? -row.closingBalance : 0), 0);
 
     const overdrafts=balances.filter(row=>row.bank&&row.closingBalance<=-0.005);
@@ -236,7 +244,7 @@ export class FinancialStatementsService {
       code:row.code,account:'Bank overdraft · '+row.name,amount:-row.closingBalance,
       side:normalBalanceLabel(AccountType.LIABILITY,-row.closingBalance),signedBalance:-row.closingBalance,
     });
-    const equity = balances
+    const equity: Array<{code:string; account:string; amount:number; side:string; signedBalance:number; unclosed?:boolean}> = balances
       .filter((row) => row.type === AccountType.EQUITY)
       .filter((row) => filters.includeZeroBalances || Math.abs(row.closingBalance) >= 0.01)
       .map((row) => ({
@@ -250,6 +258,7 @@ export class FinancialStatementsService {
     if (Math.abs(unclosedProfit) >= 0.01) {
       equity.push({
         code: 'PL',
+        unclosed: true,
         account: unclosedProfit >= 0 ? 'Unclosed profit' : 'Unclosed loss',
         amount: Math.abs(unclosedProfit),
         side: unclosedProfit >= 0 ? 'Credit' : 'Debit',
@@ -466,32 +475,17 @@ export class FinancialStatementsService {
   }
 
   private async statementOfChangesInEquity(
+    balances: Balance[],
     clientName: string,
     businessId: string,
     filters: NormalizedFilter,
   ): Promise<Statement> {
-    const accounts = await this.prisma.account.findMany({
-      where: {
-        businessId,
-        type: AccountType.EQUITY,
-      },
-      orderBy: {
-        code: 'asc',
-      },
-    });
-
     const rows = [];
-
-    for (const account of accounts) {
-      const opening = await this.balanceForAccountBeforeDate(businessId,account.id, account.type, filters.startDate);
-      const movement = await this.periodMovementForAccount(
-        businessId,account.id,
-        account.type,
-        filters.startDate,
-        filters.endDate,
-      );
-
-      const closing = opening + movement.netMovement;
+    for (const account of balances) {
+      if (account.type !== AccountType.EQUITY) continue;
+      const opening = account.openingBalance;
+      const movement = {debit:account.periodDebit, credit:account.periodCredit};
+      const closing = account.closingBalance;
 
       if (
         filters.includeZeroBalances ||
@@ -671,65 +665,26 @@ export class FinancialStatementsService {
       },
     });
 
-    const end = this.endOfDay(endDate);
-
-    const lines = await this.prisma.journalLine.findMany({
-      where: {
-        account: {
-          businessId,
-        },
-        journalEntry: {
-          businessId, ...balanceJournalFilter,
-          entryDate: {
-            lte: end,
-          },
-        },
-      },
-      include: {
-        account: true,
-        journalEntry: true,
-      },
-    });
-
-    return accounts.map((account) => {
-      const accountLines = lines.filter((line) => line.accountId === account.id);
-
-      const openingLines = accountLines.filter(
-        (line) => new Date(line.journalEntry.entryDate) < new Date(startDate),
-      );
-
-      const periodLines = accountLines.filter(
-        (line) =>
-          new Date(line.journalEntry.entryDate) >= new Date(startDate) &&
-          new Date(line.journalEntry.entryDate) <= end,
-      );
-
-      const openingBalance = openingLines.reduce(
-        (sum, line) =>
-          sum + this.signedAmount(account.type, Number(line.debit || 0), Number(line.credit || 0)),
-        0,
-      );
-
-      const periodAmount = periodLines.reduce(
-        (sum, line) =>
-          sum + this.signedAmount(account.type, Number(line.debit || 0), Number(line.credit || 0)),
-        0,
-      );
-
-      const periodDebit = periodLines.reduce((sum, line) => sum + Number(line.debit || 0), 0);
-      const periodCredit = periodLines.reduce((sum, line) => sum + Number(line.credit || 0), 0);
-
+    const aggregate = (entryDate: {lt: Date} | {gte: Date; lte: Date}) =>
+      this.prisma.journalLine.groupBy({
+        by: ['accountId'],
+        where: {account:{businessId}, journalEntry:{businessId,...balanceJournalFilter,entryDate}},
+        _sum: {debit:true, credit:true},
+      });
+    const start = new Date(startDate);
+    const [opening, movement] = await Promise.all([
+      aggregate({lt:start}), aggregate({gte:start,lte:this.endOfDay(endDate)}),
+    ]);
+    const before = new Map(opening.map(row=>[row.accountId,row._sum]));
+    const within = new Map(movement.map(row=>[row.accountId,row._sum]));
+    return accounts.map(({id,code,name,type}) => {
+      const prior=before.get(id), period=within.get(id);
+      const openingBalance=this.signedAmount(type,Number(prior?.debit || 0),Number(prior?.credit || 0));
+      const periodDebit=Number(period?.debit || 0), periodCredit=Number(period?.credit || 0);
       return {
-        id: account.id,
-        code: account.code,
-        name: account.name,
-        type: account.type,
-        bank: treasuryKind(accounts, account.id) === "bank",
-        openingBalance,
-        periodDebit,
-        periodCredit,
-        periodAmount,
-        closingBalance: openingBalance + periodAmount,
+        id,code,name,type,bank:treasuryKind(accounts,id)==='bank',
+        openingBalance,periodDebit,periodCredit,
+        closingBalance: openingBalance+this.signedAmount(type,periodDebit,periodCredit),
       };
     });
   }
@@ -835,53 +790,6 @@ export class FinancialStatementsService {
     );
   }
 
-  private async balanceForAccountBeforeDate(businessId: string,accountId: string, type: AccountType, date: string) {
-    const lines = await this.prisma.journalLine.findMany({
-      where: {
-        accountId,
-        journalEntry: {
-          businessId,...balanceJournalFilter,
-          entryDate: {
-            lt: new Date(date),
-          },
-        },
-      },
-    });
-
-    return lines.reduce((sum, line) => {
-      return sum + this.signedAmount(type, Number(line.debit || 0), Number(line.credit || 0));
-    }, 0);
-  }
-
-  private async periodMovementForAccount(
-    businessId: string,accountId: string,
-    type: AccountType,
-    startDate: string,
-    endDate: string,
-  ) {
-    const lines = await this.prisma.journalLine.findMany({
-      where: {
-        accountId,
-        journalEntry: {
-          businessId,...balanceJournalFilter,
-          entryDate: {
-            gte: new Date(startDate),
-            lte: this.endOfDay(endDate),
-          },
-        },
-      },
-    });
-
-    const debit = lines.reduce((sum, line) => sum + Number(line.debit || 0), 0);
-    const credit = lines.reduce((sum, line) => sum + Number(line.credit || 0), 0);
-
-    return {
-      debit,
-      credit,
-      netMovement: this.signedAmount(type, debit, credit),
-    };
-  }
-
   private classifyCashFlow(
     sourceType: string,
     nonCashAccounts: Array<{ name: string; type: AccountType }>,
@@ -964,7 +872,7 @@ export class FinancialStatementsService {
 
   private endOfDay(value: string) {
     const date = new Date(value);
-    date.setHours(23, 59, 59, 999);
+    date.setUTCHours(23, 59, 59, 999);
     return date;
   }
 }

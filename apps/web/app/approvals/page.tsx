@@ -174,24 +174,24 @@ export default function ApprovalsPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-        <div className="flex flex-col justify-between gap-4 rounded-3xl bg-slate-950 p-6 text-white shadow-sm md:flex-row md:items-center">
+        <div className="flex flex-col justify-between gap-4 hd-page-heading md:flex-row md:items-center">
           <div>
-            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">
+            <p className="text-sm font-semibold uppercase tracking-wide hd-eyebrow">
               Review queue
             </p>
-            <h1 className="mt-2 text-3xl font-bold">AI Approvals</h1>
-            <p className="mt-2 max-w-3xl text-sm text-slate-300">
+            <h1 className="mt-2 text-2xl font-bold">AI Approvals</h1>
+            <p className="mt-2 max-w-3xl text-sm text-slate-600">
               {mode === 'firm'
                 ? 'Review AI-generated accounting actions across all active firm clients.'
                 : 'Review AI-generated actions for the selected client company.'}
             </p>
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-white/10 px-5 py-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-300">
+          <div className="rounded-md border border-slate-200 bg-slate-50 px-5 py-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
               Pending review
             </p>
-            <p className="mt-1 text-3xl font-bold">{pendingCount}</p>
+            <p className="mt-1 text-2xl font-bold">{pendingCount}</p>
           </div>
         </div>
 
