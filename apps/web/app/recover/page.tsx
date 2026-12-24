@@ -1,11 +1,13 @@
 'use client';
+import { PartnerEntry } from '@/components/PartnerEntry';
 
 import { FormEvent, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { Button, Card, Input } from '@/components/Card';
 
-export default function RecoverPage() {
+export default function RecoverPage() { return <PartnerEntry recover><RecoverForm /></PartnerEntry>; }
+function RecoverForm() {
   const [done,setDone] = useState(false);
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);

@@ -17,6 +17,13 @@ export async function verifyIndividualAccess(prisma: PrismaService) {
   const password = randomUUID();
   const initial = await auth.register({name:'Synthetic user', email, password});
   assert.equal(initial.firm,null);
+  const imported = 'Legacy_' + randomUUID() + '@example.invalid';
+  const legacy = await prisma.user.create({data:{email:' '+imported+' ', name:'Legacy fixture', passwordHash:(await prisma.user.findUniqueOrThrow({where:{email}})).passwordHash}});
+  assert.equal((await auth.login({email:imported.toLowerCase(),password})).user.id,legacy.id);
+  await assert.rejects(auth.login({email:imported.replace('_','x'),password}),/Invalid/);
+  await prisma.user.create({data:{email:imported.toLowerCase(),name:'Duplicate fixture',passwordHash:legacy.passwordHash}});
+  await assert.rejects(auth.login({email:imported,password}),/Invalid/);
+  await assert.rejects(auth.recover({email:imported,password:randomUUID(),code:issueRecoveryCode(legacy)}),/Invalid/);
   const user = await prisma.user.findUniqueOrThrow({where:{email}});
   const firm = await prisma.organization.create({data:{name:'ProBiz Consultants',type:'ACCOUNTANT_FIRM'}});
   const member = await prisma.organizationMember.create({data:{

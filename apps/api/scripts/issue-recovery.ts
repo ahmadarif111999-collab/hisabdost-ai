@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { writeFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
+import { matchingIdentities } from '../src/modules/auth/identity';
 import { issueRecoveryCode } from '../src/modules/auth/recovery';
 
 // Never invoke automatically, from a request, or in CI. No user data is updated.
@@ -13,9 +14,8 @@ async function main() {
   }
   const prisma = new PrismaClient();
   try {
-    const user = await prisma.user.findUniqueOrThrow({
-      where: {email}, select: {id:true, email:true, passwordHash:true},
-    });
+    const [user, duplicate] = await matchingIdentities(prisma, email);
+    if (!user || duplicate) throw new Error();
     await writeFile(dest,issueRecoveryCode(user),{flag:'wx',mode:0o600});
     console.log('One private code created. It expires in 15 minutes.');
   } finally {
