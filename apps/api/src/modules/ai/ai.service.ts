@@ -155,13 +155,13 @@ export class AiService {
 
   async actions(userId: string, businessId: string) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
-    return this.prisma.aiActionQueue.findMany({ where: { businessId }, orderBy: { createdAt: 'desc' }, take: 100 });
+    return this.prisma.aiActionQueue.findMany({ where: { businessId, actionType: {not: 'BANK_ADJUSTMENT'} }, orderBy: { createdAt: 'desc' }, take: 100 });
   }
 
   async approveAction(userId: string, businessId: string, actionId: string) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
     const action = await this.prisma.aiActionQueue.findFirst({ where: { id: actionId, businessId } });
-    if (!action) throw new Error('AI action not found');
+    if (!action || action.actionType==='BANK_ADJUSTMENT') throw new ForbiddenException('Review this action in its own workspace.');
     if(action.actionType==='REVIEW_JOURNAL') return this.decideJournal(userId,businessId,actionId,true);
     if (action.status !== 'pending') return action;
 

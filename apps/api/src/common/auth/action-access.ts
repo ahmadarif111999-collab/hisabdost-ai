@@ -272,6 +272,7 @@ export const grants: Record<string, string> = {
   CRV: "Post cash receipts",
   CV: "Post contra vouchers",
   MATCH_INVOICES: "Match payments and receipts to invoices",
+  BANK_MATCH: "Review bank statements and match posted entries",
 };
 export const restrictions = controls;
 export function limitsFor(role: string) {
@@ -298,6 +299,15 @@ export function enforceAction(handler: string, req: any, rights: string[]) {
     params = req.params || {},
     codes = [...(actions.get(handler) || [])];
   const add = (k: string) => codes.push("LIMIT_" + k);
+  if (handler === "BankReview.bank") {
+    ["INTELLIGENCE","ANALYSIS","ALLOCATE","general-ledger","cash-bank","JOURNALS","QUEUE"].forEach(add);
+    if(body.op==="submit") ["PROPOSE","JV"].forEach(add);
+    if(body.op==="undo") add("REVERSE");
+    if(body.op==="approve"||body.op==="reject") ["DECIDE","JV"].forEach(add);
+  }
+  if (["Reports.view","Reports.request","Reports.download"].includes(handler) && body.kind==="workpapers") {
+    ["INTELLIGENCE","ANALYSIS","COMPARE","STATEMENTS","profit-loss","general-ledger","VIEW_DOC","missing-documents","JOURNALS","PURCHASES","AGED","SUBLEDGER","INVOICES"].forEach(add);
+  }
   if (handler === "Intelligence.review" || handler === "Intelligence.evidence") {
     add("ANALYSIS");
     if (handler === "Intelligence.review" && body.topic === "controls") {

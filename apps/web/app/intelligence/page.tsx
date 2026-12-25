@@ -68,7 +68,171 @@ type Details = {
     credit: string;
   }[];
 };
+type FollowUp = "margin" | "priority" | "movement" | "overview";
+type Advice = {
+  current: string | null;
+  previous: string | null;
+  points: string | null;
+  focus: "costs" | "income" | "activity" | "margin";
+  incomeCode: string | null;
+  costCode: string | null;
+  source: string;
+  available: boolean;
+};
+function AdviceCard({
+  info,
+  figures,
+  t,
+  mode,
+  run,
+  month,
+  id,
+  topic,
+}: {
+  info: Advice;
+  figures: PerformanceData;
+  t: T;
+  mode: FollowUp;
+  run: (topic: Topic, rank?: boolean) => void;
+  month: string;
+  id: string;
+  topic: Topic;
+}) {
+  const [inspect, show] = useState(false);
+  const account = figures.drivers.find(
+    (h) =>
+      h.code === (info.focus === "costs" ? info.costCode : info.incomeCode),
+  );
+  const top = figures.drivers.find(
+    (h) => (topic === "profit" || h.kind === topic) && Number(h.impact) !== 0,
+  );
+  const detail = mode === "movement" ? top : account;
+  const steps = {
+    costs: t(
+      "Review the largest expense movements. Compare supplier bills, recurring charges and posting dates with the prior period.",
+      "بڑے اخراجات کے بل اور اندراج کی تاریخ پچھلے دور سے ملائیں۔",
+    ),
+    income: t(
+      "Check the income ledger against invoices, returns and the month-end cut-off.",
+      "آمدنی کے کھاتے کو فروخت، واپسی اور مہینے کی آخری تاریخ سے ملائیں۔",
+    ),
+    activity: t(
+      "Confirm the selected month and check for unposted journals before interpreting this result.",
+      "مہینہ اور نامکمل جرنل دیکھیں۔",
+    ),
+    margin: t(
+      "Check whether costs rose faster than income. Review one-off costs and credits before changing prices.",
+      "اخراجات اور آمدنی کی تبدیلی کا موازنہ کریں۔ قیمت بدلنے سے پہلے غیر معمولی اخراجات اور کریڈٹ دیکھیں۔",
+    ),
+  };
+  return (
+    <article className={panel + " space-y-3"}>
+      <h3 className="font-bold">
+        {mode === "movement"
+          ? t("Largest change", "سب سے بڑی تبدیلی")
+          : mode === "margin"
+            ? t("Net profit margin", "خالص منافع کی شرح")
+            : t("What to check next", "اگلا جائزہ")}
+      </h3>
+      <p>
+        {t("Net profit as a share of income", "آمدنی میں خالص منافع کا حصہ")} ·{" "}
+        <bdi dir="ltr">{info.current !== null ? info.current + "%" : "—"}</bdi>{" "}
+        {t("vs prior", "پہلے")}{" "}
+        <bdi dir="ltr">
+          {info.previous !== null ? info.previous + "%" : "—"}
+        </bdi>
+        {info.points !== null ? (
+          <span>
+            {" "}
+            ·{" "}
+            <bdi dir="ltr">
+              {sign(info.points)}
+              {info.points}
+            </bdi>{" "}
+            {t("percentage points", "فیصد پوائنٹس")}
+          </span>
+        ) : (
+          <span>
+            {" "}
+            · {t("A positive income base is required.", "مثبت آمدنی ضروری ہے۔")}
+          </span>
+        )}
+      </p>
+      {mode === "movement" && (
+        <p>
+          {top ? (
+            <>
+              <bdi>{top.name}</bdi> · {t("Profit effect", "منافع پر اثر")}{" "}
+              <bdi dir="ltr">
+                {sign(top.impact)}
+                {fmt(top.impact)}
+              </bdi>
+            </>
+          ) : (
+            t("No account movements.", "کوئی تبدیلی نہیں۔")
+          )}
+        </p>
+      )}
+      <p>{steps[info.focus]}</p>
+      {detail && (
+        <button className={link} onClick={() => show(!inspect)}>
+          {inspect
+            ? t("Hide entries", "اندراجات چھپائیں")
+            : t("Check supporting entries", "اندراجات دیکھیں")}{" "}
+          · {detail.name}
+        </button>
+      )}
+      {inspect && detail && (
+        <EntryLines
+          key={detail.code}
+          head={detail}
+          id={id}
+          month={month}
+          t={t}
+        />
+      )}
+      {info.available && (
+        <div className="border-t pt-3 text-xs">
+          {info.source === "model" ? (
+            t(
+              "Review priority selected by Claude. Figures are from the ledger.",
+              "ترجیح کلاڈ نے منتخب کی۔ اعداد کھاتے سے ہیں۔",
+            )
+          ) : (
+            <>
+              {info.source === "fallback" && (
+                <p>
+                  {t(
+                    "Local guidance retained. External ranking unavailable.",
+                    "بیرونی سروس دستیاب نہیں۔ مقامی تجزیہ برقرار ہے۔",
+                  )}
+                </p>
+              )}
+              <p>
+                {t(
+                  "Optional paid request. Send trend directions and review categories only. No names, amounts or question text.",
+                  "اختیاری ادائیگی۔ صرف رجحان اور جائزے کی اقسام بھیجیں۔ نام، رقم یا سوال نہیں۔",
+                )}
+              </p>
+              <button
+                className={link + " mt-2"}
+                onClick={() => run(topic, true)}
+              >
+                {t(
+                  "Ask Claude to prioritize this review",
+                  "کلاڈ سے جائزے کی ترجیح پوچھیں",
+                )}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
 type Review = {
+  advice?: Advice;
   businessId: string;
   currency: string;
   topic: Topic;
@@ -168,6 +332,8 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
   const [ur, urdu] = useState(false),
     [month, setMonth] = useState(defaultEndDate().slice(0, 7)),
     [question, ask] = useState("");
+  const [context, remember] = useState<Topic>(),
+    [mode, follow] = useState<FollowUp>("overview");
   const [data, setData] = useState<Review>(),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
@@ -185,7 +351,34 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
     fail("");
     wait(false);
   }
-  async function run(topic?: Topic) {
+  function askFollowUp() {
+    const q = question.toLowerCase().trim();
+    if (
+      /\b(post|delete|approve|pay|transfer|send|export|bank|gross|tax|cash|forecast|budget)\b|بینک|ٹیکس/.test(
+        q,
+      )
+    )
+      return run();
+    if (/\bmargin\b|شرح/.test(q)) {
+      follow("margin");
+      return run("profit");
+    }
+    if (/what next|what should|recommend|prioriti|اگلا|تجویز/.test(q)) {
+      follow("priority");
+      return run(context ?? "profit");
+    }
+    if (
+      /largest|biggest|which account|top driver|why\??$|بڑی تبدیلی|کیوں\؟?$/.test(
+        q,
+      )
+    ) {
+      follow("movement");
+      return run(intent(q) || context || "profit");
+    }
+    follow("overview");
+    return run(q ? intent(q) : "profit");
+  }
+  async function run(topic?: Topic, requestRanking = false) {
     reset();
     if (!topic) {
       fail(
@@ -208,7 +401,11 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
     try {
       const response = await api<Review>(path(id) + "/review", {
         method: "POST",
-        body: JSON.stringify({ month, topic }),
+        body: JSON.stringify({
+          month,
+          topic,
+          ...(requestRanking ? { requestRanking } : {}),
+        }),
         signal: controller.signal,
       });
       if (controller.signal.aborted || getBusinessId() !== id) return;
@@ -218,6 +415,7 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
         response.dates.from.slice(0, 7) !== month
       )
         throw Error("Confirm the company and period.");
+      remember(topic);
       setData(response);
     } catch (e) {
       if (!controller.signal.aborted)
@@ -253,12 +451,28 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
           {ur ? "English" : "اردو"}
         </button>
       </header>
+      <nav className="flex flex-wrap gap-3 text-sm">
+        <Link
+          prefetch={false}
+          className={link}
+          href={"/bank-review?month=" + encodeURIComponent(month)}
+        >
+          {t("Bank reconciliation", "بینک مطابقت")}
+        </Link>
+        <Link
+          prefetch={false}
+          className={link}
+          href={"/reports/workpapers?month=" + encodeURIComponent(month)}
+        >
+          {t("Monthly working papers", "ماہانہ ورکنگ پیپرز")}
+        </Link>
+      </nav>
       <section className={panel}>
         <form
           className="flex flex-wrap items-end gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(question.trim() ? intent(question) : "profit");
+            void askFollowUp();
           }}
         >
           <label className="flex flex-col gap-2 font-semibold">
@@ -272,6 +486,9 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
               value={month}
               onChange={(e) => {
                 reset();
+                remember(undefined);
+                follow("overview");
+                ask("");
                 setMonth(e.target.value);
               }}
               className={field}
@@ -312,6 +529,7 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
               }
               onClick={() => {
                 ask(questions[k][ur ? 1 : 0]);
+                follow("overview");
                 void run(k);
               }}
             >
@@ -353,6 +571,53 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
                 : data.dates.from + " – " + data.dates.to}
             </div>
           </div>
+          {data.performance && data.advice && (
+            <AdviceCard
+              info={data.advice}
+              figures={data.performance}
+              t={t}
+              mode={mode}
+              run={run}
+              id={id}
+              month={month}
+              topic={data.topic}
+            />
+          )}
+          {data.performance && (
+            <div className="flex flex-wrap gap-3">
+              {(
+                [
+                  [
+                    "margin",
+                    t("How did margin change?", "شرح میں کیا فرق آیا؟"),
+                  ],
+                  [
+                    "movement",
+                    t(
+                      "Which account changed most?",
+                      "کون سا کھاتہ زیادہ بدلا؟",
+                    ),
+                  ],
+                  [
+                    "priority",
+                    t("What should I check next?", "اگلا جائزہ کیا ہو؟"),
+                  ],
+                ] as const
+              ).map(([choice, prompt]) => (
+                <button
+                  className={link}
+                  key={choice}
+                  onClick={() => {
+                    ask(prompt);
+                    follow(choice);
+                    void run(choice === "margin" ? "profit" : data.topic);
+                  }}
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          )}
           {data.performance && (
             <Performance
               data={data.performance}
