@@ -83,6 +83,11 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
   const firmMode = firmAccess && (firmRoutes.has(pathname) || (sharedRoute && mode === 'firm'));
   const selectedBusiness = businesses.find(b => b.id === selected);
   const isFirmPage = firmRoutes.has(pathname);
+  const canImport = Boolean(session?.memberships?.some(m =>
+    m.organization?.type === 'ACCOUNTANT_FIRM' &&
+    ['FIRM_ACCOUNTANT', 'FIRM_MANAGER', 'FIRM_PARTNER'].includes(m.role || '')
+  ));
+  const blockedPage = (!firmAccess && isFirmPage) || (pathname === '/imports' && !canImport);
 
   useEffect(() => {
     let active = true;
@@ -162,8 +167,8 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
     else if (pathname === '/dashboard' || !['/approvals', '/report-requests', '/documents', '/accountant'].includes(pathname)) setMode('client');
   }, [pathname]);
   useEffect(() => {
-    if (ready && !firmAccess && isFirmPage) router.replace('/dashboard');
-  }, [ready, firmAccess, isFirmPage, router]);
+    if (ready && blockedPage) router.replace('/dashboard');
+  }, [ready, blockedPage, router]);
   useEffect(() => {
     if (!menu) return;
     const outside = (e: MouseEvent) => { if (!navRef.current?.contains(e.target as Node)) setMenu(''); };
@@ -183,7 +188,7 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
     setMode(target); setMenu(''); router.push(target === 'firm' ? '/firm' : '/dashboard');
   }
   function logout() { performance.clearMarks('hd-open-client'); clearToken(); router.replace('/login'); }
-  if (!ready || (!firmAccess && isFirmPage)) return (
+  if (!ready || blockedPage) return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
       <div className="max-w-lg rounded-lg border bg-white p-6 text-center shadow-sm" role={error ? 'alert' : 'status'}>
         <p className="font-semibold text-slate-800">{error ? 'Workspace unavailable' : 'Opening workspace...'}</p>
@@ -194,7 +199,12 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
     </main>
   );
   const managesTeam = session?.memberships?.some(m=>m.role==='FIRM_PARTNER' && m.organization?.type==='ACCOUNTANT_FIRM' && m.organization.name==='ProBiz Consultants');
-  const groups = (firmMode ? firmGroups : clientGroups).map(group=>({...group,items:group.items.filter(i=>(i.href!=='/accountant'||managesTeam)&&(i.href!=='/imports'||session?.memberships?.some(m=>['FIRM_ACCOUNTANT','FIRM_MANAGER','FIRM_PARTNER'].includes(m.role||''))))}));
+  const groups = (firmMode ? firmGroups : clientGroups).map(group => ({
+    ...group,
+    items: group.items.filter(i =>
+      (i.href !== '/accountant' || managesTeam) && (i.href !== '/imports' || canImport)
+    ),
+  }));
   const pathOf = (href: string) => href.split('?')[0];
   const direct = groups.some(group => group.items.some(link => pathname === pathOf(link.href)));
   const matches = (href: string) => pathname === pathOf(href) || (!direct && pathname.startsWith(pathOf(href) + '/'));
