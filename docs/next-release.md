@@ -10,6 +10,9 @@ The original 45 Phase II requirements and 18 batches retain their identifiers. T
 - PR #42 added company profiles, suggested centre hierarchies, chart choices, opening splits, phone and amount controls, reminder planning, local accounting dates and keyboard improvements. Authenticated Chrome confirmed the five isolated live accounts and their denials after release.
 - PR #43 covers CSV and XLSX, trial comparison, openings and six voucher types, plus independent review for assisted journals. Test cases include formula refusal, rollback after a bad second voucher, self-approval denial, retry and ledger counts. Each submission holds at most 30 vouchers and 300 rows. Dates are text in YYYY-MM-DD format. Only an empty ledger can receive an opening file.
 
+- PR #44 groups closing stock, cost of sales, equity, explicit line tax categories and withholding, plus filtered evidence review. Local tests cover a loss, unsold and partially sold stock, a stale preview, rate tampering, bank receipts and payments, and year-end reconciliation. Withholding uses the gross amount for party settlement and the net amount for cash or bank. Choose rates only after confirming their applicability. Stock adjustment covers account 1200. Custom heads outside the listed statement codes are shown as other income or expenses.
+- The last pass covers interface copy, mobile spacing and remaining fine-grained permission controls. Keep risk warnings, demo separation and confirmations.
+
 ## Delivery order
 
 | Order | Work | Acceptance |

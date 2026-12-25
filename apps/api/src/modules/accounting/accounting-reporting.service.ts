@@ -183,6 +183,8 @@ export class AccountingReportingService {
       .filter((row) => row.type === 'EXPENSE')
       .reduce((sum, row) => sum + row.amount, 0);
 
+    const netSales=rows.filter(r=>r.type==='INCOME'&&['4000','4100','4900'].includes(r.code)).reduce((s,r)=>s+r.amount,0);
+    const costOfSales=rows.filter(r=>r.type==='EXPENSE'&&['5000','5010','5020','5030','5040','5050'].includes(r.code)).reduce((s,r)=>s+r.amount,0);
     return this.basePreview({
       reportType: 'profit-loss',
       title: 'Statement of Profit or Loss',
@@ -199,6 +201,7 @@ export class AccountingReportingService {
           ],
           rows,
           totals: {
+            netSales,costOfSales,grossProfit:netSales-costOfSales,
             totalIncome,
             totalExpenses,
             netProfit: totalIncome - totalExpenses,
@@ -599,7 +602,7 @@ export class AccountingReportingService {
     const balances = await this.accountBalances(businessId, filters.startDate, filters.endDate);
 
     const rows = balances
-      .filter((row) => /tax|withholding|advance income|sales tax/i.test(row.name))
+      .filter((row) => ['1700','1710','2200','2210'].includes(row.code)||/tax|withholding|advance income|sales tax/i.test(row.name))
       .map((row) => ({
         code: row.code,
         account: row.name,
@@ -612,6 +615,8 @@ export class AccountingReportingService {
         closingSide: normalBalanceLabel(row.type, row.closingBalance),
       }));
 
+    const flow=(code:string)=>balances.filter(r=>r.code===code).reduce((s,r)=>s+r.periodCredit-r.periodDebit,0);
+    const output=flow('2200'),input=-flow('1700');
     return this.basePreview({
       reportType: 'tax-summary',
       title: 'Tax Summary',
@@ -619,6 +624,13 @@ export class AccountingReportingService {
       filters,
       sections: [
         {
+          title:'Sales tax movements',
+          columns:[{key:'account',label:'Control'},{key:'amount',label:'Amount',align:'right'}],
+          rows:[
+            {account:'Output tax · 2200',amount:output},{account:'Input tax · 1700',amount:input},
+            {account:'Net movement including settlements',amount:Math.round((output-input)*100)/100},
+          ],
+        },{
           title: 'Tax-sensitive balances',
           columns: [
             { key: 'code', label: 'Code' },

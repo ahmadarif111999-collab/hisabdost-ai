@@ -133,7 +133,17 @@ export class CreatePaymentDto {
   notes?: string;
 }
 
+export class StockCountDto {
+  @IsOptional() @IsString() operationId?:string;
+  @IsString() date!:string;
+  @IsNumber() @Min(0) value!:number;
+  @IsOptional() @IsNumber() expected?:number;
+  @IsOptional() @IsString() note?:string;
+}
+
 export class TreasuryVoucherDto {
+  @IsOptional() @IsNumber() @Min(0.01) withholdingRate?: number;
+  @IsOptional() @IsString() withholdingSection?:string;
   @IsString() operationId!: string;
   @IsIn(['BPV','BRV','CPV','CRV','CV']) voucherType!: 'BPV' | 'BRV' | 'CPV' | 'CRV' | 'CV';
   @IsString() treasuryAccountId!: string;

@@ -44,7 +44,7 @@ function differences(pack: Pack) {
   const flows = cash.sections.slice(0,3).flatMap(s=>s.rows)
     .reduce((s,row)=>s.plus(row.netMovement), new D(0));
   const result = profit.sections[2].rows.at(-1)!.amount;
-  const booked = position.sections[2].rows.filter(row=>!row.unclosed)
+  const booked = position.sections[2].rows
     .reduce((s,row)=>s.plus(row.signedBalance),new D(0));
   return [
     money(position.sections[2].totals!.balanceCheck),

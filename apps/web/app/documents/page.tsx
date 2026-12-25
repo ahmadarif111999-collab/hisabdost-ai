@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { AppShell } from '@/components/AppShell';
+import { AppShell, useWorkspace } from '@/components/AppShell';
 import {
   Button,
   Card,
@@ -957,6 +957,20 @@ export default function DocumentsPage() {
         ) : view === 'missing' ? (
           <MissingDocumentsView
             items={missingItems}
+            onBatch={async (rows,note)=>{
+              if(missingBusyId||rows.length>25||!rows.length||!rows[0].businessId||rows.some(r=>!missingItems.includes(r)||r.businessId!==rows[0].businessId))return;
+              if(!firmScope&&rows[0].businessId!==getBusinessId())return;
+              setMissingBusyId('batch');
+              const failed:string[]=[];
+              try{
+                for(const r of rows){
+                  try{await api('/documents/businesses/'+r.businessId+'/expenses/'+r.id+'/resolve',{method:'POST',body:JSON.stringify({note})})}
+                  catch{failed.push(r.id)}
+                }
+                await load();
+                setMessage((rows.length-failed.length)+' resolved · '+failed.length+' unresolved. Check the refreshed list.');
+              }finally{setMissingBusyId('')}
+            }}
             firmScope={firmScope}
             busyId={missingBusyId}
             attachmentFiles={
@@ -1559,7 +1573,7 @@ export default function DocumentsPage() {
 }
 
 function MissingDocumentsView({
-  items,
+  items,onBatch,
   firmScope,
   busyId,
   attachmentFiles,
@@ -1572,6 +1586,7 @@ function MissingDocumentsView({
   onOpenVault,
 }: {
   items: MissingDocumentItem[];
+  onBatch:(items:MissingDocumentItem[],note:string)=>Promise<void>;
   firmScope: boolean;
   busyId: string;
   attachmentFiles: Record<
@@ -1601,6 +1616,15 @@ function MissingDocumentsView({
   ) => void;
   onOpenVault: () => void;
 }) {
+  const {firmAccess}=useWorkspace();
+  const [filters,F]=useState({client:'',start:'',end:'',min:'',max:''}),[chosen,S]=useState<string[]>([]),[note,N]=useState(''),[activeId,A]=useState('');
+  const modal=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(activeId)modal.current?.showModal()},[activeId]);
+  const companies=Array.from(new Map(items.map(i=>[i.businessId,i.businessName])));
+  const filtered=items.filter(i=>(!filters.client||i.businessId===filters.client)&&(!filters.start||i.expenseDate.slice(0,10)>=filters.start)&&(!filters.end||i.expenseDate.slice(0,10)<=filters.end)&&(!filters.min||Number(i.amount)>=Number(filters.min))&&(!filters.max||Number(i.amount)<=Number(filters.max)));
+  const selected=filtered.filter(i=>chosen.includes(i.id));
+  const field=(key:keyof typeof filters)=>({className:'block w-full border rounded p-2 mt-1 bg-white',value:filters[key],onChange:(e:{target:{value:string}})=>{F({...filters,[key]:e.target.value});S([]);N('')}});
+
   return (
     <Card>
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
@@ -1629,20 +1653,33 @@ function MissingDocumentsView({
         </button>
       </div>
 
+      <fieldset disabled={!!busyId} className="mt-5 space-y-4 text-sm">
+       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+       {firmScope&&<label>Company<select {...field('client')}><option value="">All companies</option>{companies.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>}
+       <label>From date<input type="date" {...field('start')}/></label><label>To date<input type="date" {...field('end')}/></label>
+       <label>Minimum amount<input type="number" min="0" {...field('min')}/></label><label>Maximum amount<input type="number" min="0" {...field('max')}/></label></div>
+       <p className="font-semibold">{filtered.length} of {items.length} missing · PKR {filtered.reduce((a,r)=>a+Number(r.amount),0).toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2})}</p>
+       <div className="max-h-96 overflow-auto divide-y">{filtered.map(r=><div key={r.id} className="flex gap-3 items-center py-3">
+       {firmAccess&&<input type="checkbox" aria-label={'Select '+r.description} checked={chosen.includes(r.id)} disabled={!chosen.includes(r.id)&&(selected.length>=25||!!selected.length&&r.businessId!==selected[0].businessId)} onChange={e=>S(e.target.checked?[...chosen,r.id]:chosen.filter(id=>id!==r.id))}/>}
+       <button className="flex-1 grid grid-cols-2 md:grid-cols-4 gap-2 text-left hover:text-emerald-700" onClick={()=>A(r.id)}><span>{r.expenseDate.slice(0,10).split('-').reverse().join('/')}</span><span>{r.businessName}</span><span className="truncate font-semibold">{r.description||r.kind}</span><span className="text-right tabular-nums">{Number(r.amount).toLocaleString('en-PK',{minimumFractionDigits:2})} ›</span></button>
+       </div>)}</div>
+       {!!selected.length&&<div className="flex gap-3 flex-wrap"><input className="flex-1 rounded border px-3" aria-label="Resolution reason" placeholder="Reason for missing evidence" maxLength={400} value={note} onChange={e=>N(e.target.value)}/><button className="bg-emerald-700 rounded px-3 py-2 text-white disabled:opacity-40" disabled={note.trim().length<5} onClick={()=>{if(confirm('Resolve '+selected.length+' missing items for '+selected[0].businessName+' with this audit note?'))void onBatch(selected,note.trim())}}>Resolve selected ({selected.length})</button></div>}
+      </fieldset>
       <div className="mt-5 space-y-4">
-        {items.length ? (
-          items.map((item) => {
+        {filtered.length ? (
+          filtered.filter(r=>r.id===activeId).map((item) => {
             const itemBusy =
               busyId === item.id;
 
             return (
-              <div
+              <dialog ref={modal} onClose={()=>A('')} aria-label="Expense details"
                 key={`${
                   item.businessId ||
                   'client'
                 }-${item.id}`}
-                className="rounded-3xl border border-amber-200 bg-amber-50/40 p-4"
+                className="ml-auto mr-0 my-0 p-5 w-full max-w-xl h-screen max-h-screen backdrop:bg-slate-950/40"
               >
+                <button className="mb-4 rounded border px-3 py-2" onClick={()=>modal.current?.close()}>Close details</button>
                 <div className="flex flex-col justify-between gap-3 md:flex-row md:items-start">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -1840,7 +1877,7 @@ function MissingDocumentsView({
                     </button>
                   </div>
                 </div>
-              </div>
+              </dialog>
             );
           })
         ) : (

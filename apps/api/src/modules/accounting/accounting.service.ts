@@ -615,6 +615,39 @@ export class AccountingService {
       accounts: invoice ? choices.filter(a => a.type === 'INCOME' || a.partyKind === 'customer') : choices};
   }
 
+  async stockCount(userId:string,businessId:string,dto:import('./dto/accounting.dto').StockCountDto) {
+    const access=await this.businesses.getUserAccessForBusiness(userId,businessId);
+    if(!access.firmMembership||!this.journalAccess(access).canPostReviewAccounts)throw new ForbiddenException('A firm accountant is required.');
+    const date=new Date(dto.date);
+    if(!Number.isFinite(+date)||date.toISOString().slice(0,10)!==dto.date||dto.value<0||dto.value>99999999999.99||new Prisma.Decimal(dto.value).decimalPlaces()>2)throw new BadRequestException('Enter a valid date and nonnegative counted value with up to two decimals.');
+    const compute=async(tx:Prisma.TransactionClient)=>{
+      const heads=await tx.account.findMany({where:{businessId,isActive:true,code:{in:['1200','5020','5050']}}});
+      const stock=heads.find(h=>h.code==='1200'&&h.type==='ASSET');
+      const cost=['5050','5020'].map(code=>heads.find(h=>h.code===code&&h.type==='EXPENSE')).find(Boolean);
+      if(!stock||!cost)throw new BadRequestException('Active inventory 1200 and cost 5050 or 5020 are required.');
+      const sum=await tx.journalLine.aggregate({where:{accountId:stock.id,journalEntry:{...balanceJournalFilter,businessId,entryDate:{lt:new Date(+date+86400000)}}},_sum:{debit:true,credit:true}});
+      const book=new Prisma.Decimal(sum._sum.debit||0).minus(sum._sum.credit||0);
+      return {stock,cost,book:book.toNumber(),delta:new Prisma.Decimal(dto.value).minus(book).toNumber()};
+    };
+    if(!dto.operationId)return this.prisma.$transaction(async tx=>{
+      const {stock,cost,book,delta}=await compute(tx);
+      return {stock:stock.code,cost:cost.code,book,delta};
+    });
+    const note=dto.note?.trim();
+    if(!note||note.length<5||note.length>300)throw new BadRequestException('Record the stock count basis in 5–300 characters.');
+    return executePosting(this.prisma,businessId,userId,'stock_count',dto,()=>this.periods.ensurePostingAllowed(userId,businessId,date),async(tx,period)=>{
+      await lockDimensions(tx,businessId);
+      const {stock,cost,book,delta}=await compute(tx);
+      if(dto.expected!==book||!delta)throw new BadRequestException('No adjustment needed or ledger changed. Preview again.');
+      const lines=[{accountId:stock.id,debit:Math.max(delta,0),credit:Math.max(-delta,0)},{accountId:cost.id,debit:Math.max(-delta,0),credit:Math.max(delta,0)}];
+      journalAmounts(lines);
+      const entry=await tx.journalEntry.create({data:{businessId,accountingPeriodId:period.id,createdById:userId,entryDate:date,sourceType:'stock_count',narration:'Stock count · '+note,lines:{create:lines}}});
+      const entryNo=await newPostingReference(tx,this.references,businessId,'journal',entry.id,date);
+      await this.log(userId,businessId,'STOCK_COUNT_POSTED','JournalEntry',entry.id,{book,value:dto.value,delta,note,entryNo},tx);
+      return {entryNo,book,delta};
+    });
+  }
+
   async createTreasuryVoucher(userId: string, businessId: string, dto: TreasuryVoucherDto, batch?:Prisma.TransactionClient) {
     const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
     const permission = this.journalAccess(access);
@@ -651,18 +684,28 @@ export class AccountingService {
           const found=partyKind==='customer'?await tx.customer.findFirst({where}):await tx.vendor.findFirst({where});
           if (!found) throw new BadRequestException('Select an active party in this company.');
         }
+        const rate=dto.withholdingRate,section=dto.withholdingSection?.trim();
+        const withheld=new Prisma.Decimal(dto.amount).mul(rate||0).div(100).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_UP);
+        const net=new Prisma.Decimal(dto.amount).minus(withheld).toNumber();
+        const tax=accounts.find(a=>a.isActive&&a.code===(receipt?'1710':'2210')&&a.type===(receipt?'ASSET':'LIABILITY'));
+        if(rate!=null||section){
+          if(!permission.canPostReviewAccounts||!access.firmMembership)throw new ForbiddenException('Firm accountant access is required for withholding.');
+          if(transfer||!rate||rate<=0||rate>=100||new Prisma.Decimal(rate).decimalPlaces()>4||!section||section.length>100||!tax||tax.id===counter.id||net<=0||!withheld.isPositive()||withheld.isZero())throw new BadRequestException('Check the withholding rate, basis, tax control account and net payment.');
+        }
+        const memo=dto.narration.trim()+(rate?' · WHT '+section+' @ '+rate+'% · gross '+dto.amount+' · net '+net:'');
         const lines=[
-          {accountId:treasury.id,debit:receipt?dto.amount:0,credit:receipt?0:dto.amount,costCentreId:dto.treasuryCostCentreId||null},
+          {accountId:treasury.id,debit:receipt?net:0,credit:receipt?0:net,costCentreId:dto.treasuryCostCentreId||null},
           {accountId:counter.id,debit:receipt?0:dto.amount,credit:receipt?dto.amount:0,costCentreId:dto.counterCostCentreId||null,partyType:partyKind,partyId:dto.partyId||null},
         ];
+        if(rate&&tax)lines.push({accountId:tax.id,costCentreId:null,debit:receipt?withheld.toNumber():0,credit:receipt?0:withheld.toNumber()});
         await validateJournalDimensions(tx,businessId,lines);
         journalAmounts(lines);
-        const payment=transfer?null:await tx.payment.create({data:{businessId,direction:receipt?'received':'paid',partyType:partyKind,partyId:dto.partyId||null,amount:dto.amount,paymentMethod:kind,paymentAccountId:treasury.id,paymentDate:entryDate,referenceNo:dto.externalReference?.trim()||null,notes:dto.narration.trim()}});
+        const payment=transfer?null:await tx.payment.create({data:{businessId,direction:receipt?'received':'paid',partyType:partyKind,partyId:dto.partyId||null,amount:dto.amount,paymentMethod:kind,paymentAccountId:treasury.id,paymentDate:entryDate,referenceNo:dto.externalReference?.trim()||null,notes:memo}});
         const sourceType=transfer?'contra_transfer':partyKind==='customer'?'customer_payment':partyKind==='vendor'?'supplier_payment':'payment';
-        const entry=await tx.journalEntry.create({data:{businessId,accountingPeriodId:period.id,entryDate,sourceType,sourceId:payment?.id,narration:dto.narration.trim(),createdById:userId,lines:{create:lines.map(line=>({...line,description:transfer&&dto.externalReference?.trim()?`External reference: ${dto.externalReference.trim()}`:undefined}))}},include:{lines:{include:{account:true}},accountingPeriod:true}});
+        const entry=await tx.journalEntry.create({data:{businessId,accountingPeriodId:period.id,entryDate,sourceType,sourceId:payment?.id,narration:memo,createdById:userId,lines:{create:lines.map(line=>({...line,description:transfer&&dto.externalReference?.trim()?`External reference: ${dto.externalReference.trim()}`:undefined}))}},include:{lines:{include:{account:true}},accountingPeriod:true}});
         const entryNo=await newPostingReference(tx,this.references,businessId,'journal',entry.id,entryDate);
         const paymentNo=payment?await newPostingReference(tx,this.references,businessId,receipt?'receipt':'payment',payment.id,entryDate):null;
-        await this.log(userId,businessId,'TREASURY_VOUCHER_POSTED','JournalEntry',entry.id,{voucherType:dto.voucherType,entryNo,paymentNo,externalReference:dto.externalReference||null,lines},tx);
+        await this.log(userId,businessId,'TREASURY_VOUCHER_POSTED','JournalEntry',entry.id,{withholdingSection:section,withholdingRate:rate,net,voucherType:dto.voucherType,entryNo,paymentNo,externalReference:dto.externalReference||null,lines},tx);
         return {message:`${dto.voucherType} posted in ${period.label}`,entry:{...entry,entryNo,referenceNo:entryNo,displayNumber:entryNo},payment:payment?{...payment,paymentNo,referenceNo:paymentNo,displayNumber:paymentNo}:null};
       },batch);
   }
@@ -1165,7 +1208,7 @@ export class AccountingService {
       orderBy: {
         expenseDate: 'desc',
       },
-      take: 100,
+      select:{id:true,businessId:true,amount:true,expenseDate:true,kind:true,description:true,documentId:true},
     });
 
     return {

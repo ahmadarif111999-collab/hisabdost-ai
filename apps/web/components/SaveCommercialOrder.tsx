@@ -22,7 +22,7 @@ type Props = {
     costCentreId: string;
     quantity: string;
     unitPrice: string;
-    tax: string;
+    tax: string; category?:string; rate?:string;
     discount: string;
   }[];
 };
@@ -60,7 +60,7 @@ export function SaveCommercialOrder(p: Props) {
         quantity: Number(l.quantity),
         unitPrice: Number(l.unitPrice),
         discountAmount: Number(l.discount || 0),
-        taxAmount: Number(l.tax || 0),
+        taxAmount: Number(l.tax || 0),taxCategory:l.category||undefined,taxRate:l.category?Number(l.rate||0):undefined,
       })),
     };
     const body = JSON.stringify(data);

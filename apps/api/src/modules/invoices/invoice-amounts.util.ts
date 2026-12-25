@@ -22,6 +22,14 @@ export function invoiceAmounts(items: CreateInvoiceItemDto[]) {
     if (discount.gt(gross)) throw new BadRequestException('Discount cannot exceed the line gross amount.');
     const net = gross.minus(discount);
     if (net.eq(0) && tax.gt(0)) throw new BadRequestException('A zero net line cannot include sales tax in this workflow.');
+    if(item.taxCategory!=null||item.taxRate!=null){
+      const category=item.taxCategory||'',pct=decimal(item.taxRate??0,4);
+      const zeroTax=['Zero rated','Exempt'].includes(category);
+      if(!['Standard','Reduced','Provincial','Other','Zero rated','Exempt'].includes(category)||pct.gt(100)||pct.eq(0)!==zeroTax||!net.mul(pct).div(100).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_UP).eq(tax))throw new BadRequestException('Review the category, rate and tax after discount.');
+      const description=item.description.trim()+' ['+category+' '+pct.toString()+'%]';
+      if(description.length>500)throw new BadRequestException('Leave space for the tax category in the line description.');
+      item={...item,description};
+    }
     return { item, quantity, rate, gross, discount, tax, net };
   });
   const subtotal = rows.reduce((s,r)=>s.plus(r.gross),zero());
