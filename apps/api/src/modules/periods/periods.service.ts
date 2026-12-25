@@ -1,3 +1,4 @@
+import {bookDate} from '../../common/book-date';
 import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import {
   BadRequestException,
@@ -187,7 +188,7 @@ export class PeriodsService {
     if (this.safeUtcDate(2025, fiscalYearStartMonth, fiscalYearStartDay).getUTCDate() !== fiscalYearStartDay) {
       throw new BadRequestException('Choose a fiscal start date valid in every year.');
     }
-    const now = new Date();
+    const now = bookDate();
     const range = this.periodRangeForDate(now, fiscalYearStartMonth, fiscalYearStartDay);
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${businessId} FOR UPDATE`;
@@ -236,14 +237,14 @@ export class PeriodsService {
   async createHistoricalPeriod(userId: string, businessId: string, year: number) {
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
     if (!access.firmMembership) throw new ForbiddenException('Only firm users can create historical periods.');
-    if (!Number.isInteger(year) || year < 1900 || year > new Date().getUTCFullYear()) throw new BadRequestException('Invalid fiscal start year.');
+    if (!Number.isInteger(year) || year < 1900 || year > bookDate().getUTCFullYear()) throw new BadRequestException('Invalid fiscal start year.');
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${businessId} FOR UPDATE`;
       const business = await tx.business.findUniqueOrThrow({ where: { id: businessId } });
       const month = business.fiscalYearStartMonth || 7;
       const day = business.fiscalYearStartDay || 1;
       const range = this.periodRangeForDate(this.safeUtcDate(year, month, day), month, day);
-      if (range.endDate >= new Date()) throw new BadRequestException('Select a completed historical fiscal year.');
+      if (range.endDate >= bookDate()) throw new BadRequestException('Select a completed historical fiscal year.');
       const exact = await tx.accountingPeriod.findFirst({ where: { businessId, startDate: range.startDate, endDate: range.endDate } });
       if (exact) return { message: 'Historical period already exists.', period: this.serializePeriod(exact) };
       const overlap = await tx.accountingPeriod.count({ where: { businessId, startDate: { lte: range.endDate }, endDate: { gte: range.startDate } } });
@@ -257,7 +258,7 @@ export class PeriodsService {
   async ensureCurrentPeriod(userId: string, businessId: string) {
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
     await this.assertNoCalendarConflicts(businessId);
-    const currentPeriod = await this.getOrCreatePeriodForDate(userId, access.business as Business, new Date());
+    const currentPeriod = await this.getOrCreatePeriodForDate(userId, access.business as Business, bookDate());
     const autoCloseResult = await this.autoClosePreviousPeriods(userId, businessId, currentPeriod.startDate);
     const openingRepairResult = await this.repairOpeningBalances(userId, businessId, currentPeriod.id, true);
     return { message: 'Current period checked.', currentPeriod: this.serializePeriod(currentPeriod), autoCloseResult, openingRepairResult };
@@ -269,7 +270,7 @@ export class PeriodsService {
 
     await this.ensureCurrentPeriod(userId, businessId);
 
-    const entryDate = entryDateInput ? new Date(entryDateInput) : new Date();
+    const entryDate = entryDateInput ? new Date(entryDateInput) : bookDate();
 
     if (Number.isNaN(entryDate.getTime())) {
       throw new BadRequestException('Invalid accounting entry date.');
@@ -1313,7 +1314,7 @@ export class PeriodsService {
   ) {
     const nextDate = new Date(closedPeriod.endDate.getTime() + 1);
 
-    if (nextDate > new Date()) {
+    if (nextDate > bookDate()) {
       return {
         message: 'Next period is in the future, so opening balances were not created yet.',
       };
@@ -1355,7 +1356,7 @@ export class PeriodsService {
         startDate: { lte: entryDate }, endDate: { gte: entryDate } } });
       if (containing.length > 1) throw new BadRequestException('Entry date matches overlapping periods. Review the accounting calendar.');
       if (containing.length === 1) return containing[0];
-      const todayRange = this.periodRangeForDate(new Date(), fresh.fiscalYearStartMonth || 7, fresh.fiscalYearStartDay || 1);
+      const todayRange = this.periodRangeForDate(bookDate(), fresh.fiscalYearStartMonth || 7, fresh.fiscalYearStartDay || 1);
       const entryRange = this.periodRangeForDate(entryDate, fresh.fiscalYearStartMonth || 7, fresh.fiscalYearStartDay || 1);
       const overlap = await tx.accountingPeriod.count({ where: { businessId: business.id,
         startDate: { lte: entryRange.endDate }, endDate: { gte: entryRange.startDate } } });

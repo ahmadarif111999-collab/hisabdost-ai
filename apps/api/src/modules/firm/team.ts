@@ -37,7 +37,8 @@ import { invitationMailbox } from "./team-mail";
 import { directoryGrants } from "../businesses/directory-access";
 
 type Tx = Prisma.TransactionClient;
-const roles = [
+import {grants,limitsFor,restrictions} from '../../common/auth/action-access';
+const roleDefinitions = [
   {
     id: "FIRM_PARTNER",
     label: "Firm partner",
@@ -84,10 +85,21 @@ const roles = [
     label: "Client staff",
     defaults:
       "One company and its dashboard. No journal voucher posting. Company report policy applies.",
-    extras: [...Object.keys(directoryGrants), "ANALYSIS", "ANALYSIS_EXPORT"],
+    extras: [...Object.keys(directoryGrants), "ANALYSIS", "ANALYSIS_EXPORT",...Object.keys(grants)],
+  },
+  {
+    id:'CLIENT_ASSIGNED', label:'Assigned staff · company only',
+    defaults:'Company workspace only. Select directories, posting rights and analysis below. No firm access.',
+    extras:[...Object.keys(directoryGrants),...Object.keys(grants),'ANALYSIS','ANALYSIS_EXPORT'],
+  },{
+    id:'CLIENT_REVIEWER',label:'Assigned reviewer · read only',
+    defaults:'Review the selected company. Cannot post vouchers or change records.',
+    extras:['ANALYSIS','ANALYSIS_EXPORT'],
   },
 ];
+const roles=roleDefinitions.map(r=>({...r,extras:[...r.extras,...limitsFor(r.id)]}));
 const capabilities: Record<string, string> = {
+  ...grants,...Object.fromEntries(Object.entries(restrictions).map(([id,name])=>[id,'Restrict · '+name])),
   ...directoryGrants,
   FIRM_BILLING: "Manage firm billing and receipts",
   TEMPLATES: "Edit firm cost centre templates",
@@ -123,18 +135,20 @@ class Invite extends Authorize {
   designation!: string;
   @IsArray()
   @ArrayUnique()
-  @ArrayMaxSize(5)
+  @ArrayMaxSize(120)
   @IsString({ each: true })
   extraAccess!: string[];
 }
 class Manage extends Authorize {
+  @IsOptional() @IsArray() @ArrayUnique() @ArrayMaxSize(20) @IsString({each:true})
+  addCompanies?:string[];
   @IsString() @MaxLength(80) id!: string;
   @IsIn(["cancel", "firm", "client", "edit-firm", "edit-client"])
   action!: "cancel" | "firm" | "client" | "edit-firm" | "edit-client";
   @IsOptional()
   @IsArray()
   @ArrayUnique()
-  @ArrayMaxSize(5)
+  @ArrayMaxSize(120)
   @IsString({ each: true })
   extraAccess?: string[];
   @IsOptional()
@@ -468,6 +482,19 @@ export class TeamService {
           designation: d.designation.trim(),
           extraAccess: d.extraAccess,
         };
+        if(d.addCompanies?.length){
+          if(firm||!businessId||!['CLIENT_ASSIGNED','CLIENT_REVIEWER'].includes(target.role))
+            throw new ForbiddenException('Only assigned roles can be extended to other companies.');
+          for(const id of d.addCompanies){
+            if(!id||id===businessId)throw new BadRequestException('Choose another active company.');
+            await scope(tx,organizationId,id);
+            const key={businessId:id,userId:target.userId};
+            if(await tx.businessMember.findFirst({where:{...key,status:'active'}}))throw new ConflictException('Already assigned. Refresh and edit that company separately.');
+            const changes={...fields,status:'active',role:target.role};
+            const grant=await tx.businessMember.upsert({where:{businessId_userId:key},create:{...key,...changes},update:changes});
+            await tx.auditLog.create({data:{organizationId,businessId:id,userId,action:'COMPANY_ACCESS_ASSIGNED',entityType:'BusinessMember',entityId:grant.id,afterJson:changes}});
+          }
+        }
         if (firm)
           await tx.organizationMember.update({
             where: { id: d.id },

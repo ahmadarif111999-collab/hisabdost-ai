@@ -1,3 +1,4 @@
+import {bookDate} from '../../common/book-date';
 import { treasuryKind } from '../../common/treasury-account.util';
 import { balanceJournalFilter } from '../../common/accounting-balance.util';
 import { Injectable } from '@nestjs/common';
@@ -828,7 +829,7 @@ export class FinancialStatementsService {
     fiscalYearStartMonth: number,
     fiscalYearStartDay: number,
   ): NormalizedFilter {
-    const today = new Date();
+    const today = bookDate();
     const defaultRange = this.periodRangeForDate(today, fiscalYearStartMonth, fiscalYearStartDay);
 
     return {

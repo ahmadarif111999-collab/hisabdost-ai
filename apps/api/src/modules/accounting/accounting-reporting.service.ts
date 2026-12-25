@@ -1,3 +1,4 @@
+import {bookDate} from '../../common/book-date';
 import { commercialAccountLabel } from '../../common/commercial-purchase.util';
 import { treasuryKind } from '../../common/treasury-account.util';
 import { balanceJournalFilter } from '../../common/accounting-balance.util';
@@ -841,9 +842,9 @@ export class AccountingReportingService {
   }
 
   private normalizeFilters(dto: ReportFilterDto): NormalizedReportFilter {
-    const today = new Date();
+    const today = bookDate();
     const defaultEnd = today.toISOString().slice(0, 10);
-    const defaultStart = new Date(today.getFullYear(), today.getMonth(), 1)
+    const defaultStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
       .toISOString()
       .slice(0, 10);
 

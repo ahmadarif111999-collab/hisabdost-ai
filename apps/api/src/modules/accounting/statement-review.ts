@@ -72,7 +72,7 @@ export function statementReview(current: Pack, prior: Pack): Table[] {
       rows: [
         "Assets less liabilities and equity",
         "Opening equity plus credits less debits and closing balance",
-        "Booked equity vs position before unclosed earnings",
+        "Closing equity vs position including unclosed earnings",
         "Period result vs equity transfer summary",
         "Cash including manual openings and all flows vs closing cash",
       ].map((name,i)=>[name,a[i],b[i]]),

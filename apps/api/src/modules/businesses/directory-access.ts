@@ -16,5 +16,5 @@ export function partyGrant(kind: PartyKind): Grant {
 export function clientCanEdit(member: Client | null, grant: Grant) {
   if (!member || member.status !== 'active') return false;
   return member.role === 'CLIENT_OWNER' || member.role === 'CLIENT_MANAGER' ||
-    (member.role === 'CLIENT_STAFF' && member.extraAccess.includes(grant));
+    (['CLIENT_STAFF','CLIENT_ASSIGNED'].includes(member.role) && member.extraAccess.includes(grant));
 }

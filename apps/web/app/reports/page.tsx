@@ -9,7 +9,8 @@ import {
   useState,
 } from 'react';
 
-import { AppShell } from '@/components/AppShell';
+import {defaultEndDate,fiscalStart} from '@/lib/book-date';
+import { AppShell,useWorkspace } from '@/components/AppShell';
 
 import { ClientRequired } from '@/components/ClientRequired';
 
@@ -167,24 +168,7 @@ const reportTypes = [
   ],
 ];
 
-function defaultStartDate() {
-  const today =
-    new Date();
 
-  const year =
-    today.getMonth() + 1 >= 7
-      ? today.getFullYear()
-      : today.getFullYear() -
-        1;
-
-  return `${year}-07-01`;
-}
-
-function defaultEndDate() {
-  return new Date()
-    .toISOString()
-    .slice(0, 10);
-}
 
 function money(
   value: any,
@@ -318,6 +302,7 @@ function referenceLike(
 }
 
 export default function ReportsPage() {
+  const {selectedBusiness}=useWorkspace();
   const [
     accounts,
     setAccounts,
@@ -347,7 +332,7 @@ export default function ReportsPage() {
     setStartDate,
   ] =
     useState(
-      defaultStartDate(),
+      fiscalStart(selectedBusiness),
     );
 
   const [

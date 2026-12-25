@@ -70,6 +70,7 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [mobileNav,showNav]=useState(false);
   const [menu, setMenu] = useState('');
   const [mode, setMode] = useState<'firm' | 'client'>(() => firmRoutes.has(pathname) ? 'firm' : 'client');
   const listRef = useRef<Business[]>([]);
@@ -156,7 +157,7 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
   }, [router, refresh]);
 
   useEffect(() => {
-    setMenu('');
+    setMenu('');showNav(false);
     if (firmRoutes.has(pathname)) setMode('firm');
     else if (pathname === '/dashboard' || !['/approvals', '/report-requests', '/documents', '/accountant'].includes(pathname)) setMode('client');
   }, [pathname]);
@@ -230,13 +231,14 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
               {selectedBusiness && !firmMode && <Link href="/periods" title="Configured fiscal calendar; reports retain their own date filters" className="shrink-0 rounded border border-white/20 px-3 py-2 text-xs text-slate-100 hover:bg-white/10">{fiscalLabel}</Link>}
             </div>
             <div className="hd-tools ml-auto flex shrink-0 items-center gap-3 text-sm">
+              <button type="button" className="hd-open-nav rounded border border-white/20 px-2 py-2 text-xs" aria-expanded={mobileNav} onClick={()=>showNav(!mobileNav)}>Menu</button>
               <Commands key={selected+pathname+firmMode} company={selected} firm={firmMode} routes={groups.flatMap(g=>g.items.map(item=>({...item,section:g.title})))}/>
               {selected && <Link href={'/chat?from='+encodeURIComponent(groups.find(g=>g.items.some(i=>matches(i.href)))?.title||'Accounting')} className="font-semibold text-emerald-200 hover:text-white">AI Assistant</Link>}
               <span className="hidden max-w-[8rem] truncate text-slate-300 xl:inline" title={session?.name}>{session?.name}</span>
               <button type="button" onClick={logout} className="rounded border border-white/20 px-3 py-2 text-xs hover:bg-white/10">Sign out</button>
             </div>
           </div>
-          <nav ref={navRef} aria-label="ERP modules" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 lg:px-6">
+          <nav data-expanded={mobileNav} ref={navRef} aria-label="ERP modules" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 lg:px-6">
             {groups.map(g => {
               const active = g.items.some(i => matches(i.href));
               return <div key={g.title} className="relative">

@@ -1,3 +1,5 @@
+import {bookDate} from '../../common/book-date';
+import {assignedGrant} from '../../common/auth/action-access';
 import { treasuryKind } from '../../common/treasury-account.util';
 import { lockDimensions, validateAccountParent, validateJournalDimensions } from '../../common/accounting-dimensions.util';
 import { findOrCreatePostingParty, lockPartyMaster } from '../../common/party-master.util';
@@ -82,7 +84,7 @@ export class AccountingService {
     const permission = this.journalAccess(access);
     if (!permission.canPost) throw new ForbiddenException('Accounting access is required to post.');
 
-    const entryDate = dto.date ? new Date(dto.date) : new Date();
+    const entryDate = dto.date ? new Date(dto.date) : bookDate();
     positiveAmount(dto.amount);
     return executePosting(this.prisma, businessId, userId, 'sale', dto,
       () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
@@ -162,7 +164,7 @@ export class AccountingService {
     const permission = this.journalAccess(access);
     if (!permission.canPost) throw new ForbiddenException('Authorized accounting access is required to post purchase and expense vouchers.');
 
-    const entryDate = dto.date ? new Date(dto.date) : new Date();
+    const entryDate = dto.date ? new Date(dto.date) : bookDate();
     positiveAmount(dto.amount);
     return executePosting(this.prisma, businessId, userId, 'purchase', dto,
       () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
@@ -271,7 +273,7 @@ export class AccountingService {
     const permission = this.journalAccess(access);
     if (!permission.canPost) throw new ForbiddenException('Authorized accounting access is required to post purchase and expense vouchers.');
 
-    const entryDate = dto.date ? new Date(dto.date) : new Date();
+    const entryDate = dto.date ? new Date(dto.date) : bookDate();
     positiveAmount(dto.amount);
     return executePosting(this.prisma, businessId, userId, 'expense', dto,
       () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
@@ -382,7 +384,7 @@ export class AccountingService {
     const permission = this.journalAccess(access);
     if (!permission.canPost) throw new ForbiddenException('Accounting access is required to post.');
 
-    const entryDate = dto.date ? new Date(dto.date) : new Date();
+    const entryDate = dto.date ? new Date(dto.date) : bookDate();
     positiveAmount(dto.amount);
     return executePosting(this.prisma, businessId, userId, 'receipt', dto,
       () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
@@ -476,7 +478,7 @@ export class AccountingService {
     const permission = this.journalAccess(access);
     if (!permission.canPost) throw new ForbiddenException('Accounting access is required to post.');
 
-    const entryDate = dto.date ? new Date(dto.date) : new Date();
+    const entryDate = dto.date ? new Date(dto.date) : bookDate();
     positiveAmount(dto.amount);
     return executePosting(this.prisma, businessId, userId, 'payment', dto,
       () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
@@ -565,10 +567,10 @@ export class AccountingService {
     );
   }
 
-  private journalAccess(access: Pick<Awaited<ReturnType<BusinessesService['getVoucherAccess']>>, 'firmMembership' | 'clientMembership'>) {
+  private journalAccess(access: Pick<Awaited<ReturnType<BusinessesService['getVoucherAccess']>>, 'firmMembership' | 'clientMembership'>,kind='') {
     const firm = Boolean(access.firmMembership && ['OWNER','ADMIN','ACCOUNTANT','FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','FIRM_ACCOUNTANT','SUPER_ADMIN'].includes(access.firmMembership.role));
     const client = Boolean(access.clientMembership && ['CLIENT_OWNER','CLIENT_MANAGER'].includes(access.clientMembership.role));
-    return { canPost: firm || client, canPostReviewAccounts: firm };
+    return { canPost: firm || client || assignedGrant(access.clientMembership,kind), canPostReviewAccounts: firm };
   }
 
   // Same control-account hierarchy convention as the existing party subledger.
@@ -588,12 +590,13 @@ export class AccountingService {
 
   async journalPermission(userId: string, businessId: string) {
     const access = await this.businesses.getVoucherAccess(userId, businessId);
-    return {businessId, canPost: this.journalAccess(access).canPost};
+    return {businessId, canPost: this.journalAccess(access,'JV').canPost};
   }
 
   async journalOptions(userId: string, businessId: string, invoice = false) {
     const access = await this.businesses.getVoucherAccess(userId, businessId);
-    const permission = this.journalAccess(access);
+    const permission = this.journalAccess(access,invoice?'SALE':'JV');
+    if(!invoice&&['BPV','BRV','CPV','CRV','CV'].some(k=>assignedGrant(access.clientMembership,k)))permission.canPost=true;
     const meta = {businessId, currency: access.business.baseCurrency, ...permission};
     if (invoice && !permission.canPost) {
       return {...meta, invoiceOptions: true, customers: [], vendors: [], costCentres: [], accounts: []};
@@ -650,7 +653,7 @@ export class AccountingService {
 
   async createTreasuryVoucher(userId: string, businessId: string, dto: TreasuryVoucherDto, batch?:Prisma.TransactionClient) {
     const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
-    const permission = this.journalAccess(access);
+    const permission = this.journalAccess(access,dto.voucherType);
     if (!permission.canPost) throw new ForbiddenException('Authorized accounting access is required to post treasury vouchers.');
     if (!['BPV','BRV','CPV','CRV','CV'].includes(dto.voucherType)) throw new BadRequestException('Invalid treasury voucher type.');
     if (!dto.operationId) throw new BadRequestException('Posting operation ID is required.');
@@ -718,14 +721,14 @@ export class AccountingService {
 
   async createJournalEntry(userId: string, businessId: string, dto: CreateJournalEntryDto, batch?:Prisma.TransactionClient) {
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
-    const permission = this.journalAccess(access);
+    const permission = this.journalAccess(access,'JV');
     if (!permission.canPost) throw new ForbiddenException('Authorized accounting access is required to post journal vouchers.');
     if (typeof dto.narration !== 'string' || !dto.narration.trim() || dto.narration.length > 1000) throw new BadRequestException('Enter a journal narration of 1 to 1000 characters.');
     if (!Array.isArray(dto.lines) || dto.lines.length > 200) throw new BadRequestException('A journal voucher may contain up to 200 lines.');
     journalAmounts(dto.lines);
     if (dto.date && (!/^\d{4}-\d{2}-\d{2}$/.test(dto.date) || !Number.isFinite(new Date(dto.date).getTime()) || new Date(dto.date).toISOString().slice(0,10) !== dto.date)) throw new BadRequestException('Use a valid accounting date in YYYY-MM-DD format.');
 
-    const entryDate = dto.date ? new Date(dto.date) : new Date();
+    const entryDate = dto.date ? new Date(dto.date) : bookDate();
     return executePosting(this.prisma, businessId, userId, 'journal', dto,
       () => batch?this.batchPeriod(batch,businessId,entryDate):this.periods.ensurePostingAllowed(userId, businessId, entryDate),
       async (tx, period) => {
@@ -806,7 +809,7 @@ export class AccountingService {
     const business = access.business;
     // The period engine uses UTC accounting dates. Use the same calendar convention,
     // but do not create, close or repair periods as a side effect of viewing a dashboard.
-    const today = new Date(Date.now()+18_000_000);
+    const today = bookDate();
     const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1));
     const fiscalStart = (year: number) => {
       const month = business.fiscalYearStartMonth || 7;

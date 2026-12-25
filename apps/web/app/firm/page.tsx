@@ -153,7 +153,7 @@ export default function FirmPage() {
           <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
             <p className="text-xs uppercase tracking-wide text-slate-600">Current plan</p>
             <p className="mt-1 text-lg font-semibold">
-              {data?.firm.planName || 'Partner Beta'}
+              {data?.firm.planName?.replace(/\s+beta$/i,'') || 'Partner'}
             </p>
           </div>
         </div>
@@ -255,7 +255,7 @@ export default function FirmPage() {
                             {client.nextDeadline
                               ? `${client.nextDeadline.title} (${new Date(
                                   client.nextDeadline.dueDate,
-                                ).toLocaleDateString('en-PK')})`
+                                ).toLocaleDateString('en-GB',{timeZone:'Asia/Karachi'})})`
                               : 'Monthly close'}
                           </td>
                           <td className="px-4 py-3">

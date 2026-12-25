@@ -1,35 +1,111 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
-import { PrismaService } from '../../prisma/prisma.service';
-import { JwtService } from '@nestjs/jwt';
+import {
+  ForbiddenException,
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { PrismaService } from "../../prisma/prisma.service";
+import { enforceAction } from "./action-access";
+import { JwtService } from "@nestjs/jwt";
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService, private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
-    const header = request.headers.authorization || '';
-    const [type, token] = header.split(' ');
+    const header = request.headers.authorization || "";
+    const [type, token] = header.split(" ");
 
-    if (type !== 'Bearer' || !token) {
-      throw new UnauthorizedException('Missing bearer token');
+    if (type !== "Bearer" || !token) {
+      throw new UnauthorizedException("Missing bearer token");
     }
 
     try {
-      request.user = await this.jwt.verifyAsync(token, { algorithms: ['HS256'] });
-      if (!request.user?.sub || typeof request.user.sub !== "string") throw new UnauthorizedException();
+      request.user = await this.jwt.verifyAsync(token, {
+        algorithms: ["HS256"],
+      });
+      if (!request.user?.sub || typeof request.user.sub !== "string")
+        throw new UnauthorizedException();
     } catch {
-      throw new UnauthorizedException('Invalid or expired token');
+      throw new UnauthorizedException("Invalid or expired token");
     }
+    const handler =
+      context.getClass().name.replace(/Controller$/, "") +
+      "." +
+      context.getHandler().name;
+    const b =
+      request.params?.businessId ||
+      (handler.startsWith("Copies.")
+        ? request.params?.scope
+        : handler === "WorkspaceSearch.search"
+          ? request.body?.businessId
+          : undefined);
     const user = await this.prisma.user.findUnique({
-      where: {id: request.user.sub}, select: {updatedAt: true},
+      where: { id: request.user.sub },
+      select: {
+        updatedAt: true,
+        memberships: {
+          where: {
+            status: "active",
+            organization: { type: "ACCOUNTANT_FIRM" },
+          },
+          select: { extraAccess: true, role: true },
+        },
+        ...(typeof b === "string"
+          ? {
+              businessMemberships: {
+                where: { businessId: b, status: "active" },
+                select: { extraAccess: true, role: true },
+              },
+            }
+          : {}),
+      },
     });
     const { version, iat } = request.user;
     // Existing signed sessions remain valid unless the account changed since issuance.
-    if (!user || (version == null
-      ? !Number.isInteger(iat) || iat < Math.floor(user.updatedAt.getTime() / 1000)
-      : version !== user.updatedAt.getTime())) {
-      throw new UnauthorizedException('Sign in again.');
+    if (
+      !user ||
+      (version == null
+        ? !Number.isInteger(iat) ||
+          iat < Math.floor(user.updatedAt.getTime() / 1000)
+        : version !== user.updatedAt.getTime())
+    ) {
+      throw new UnauthorizedException("Sign in again.");
+    }
+    const memberships = [
+      ...(user.memberships || []),
+      ...(user.businessMemberships || []),
+    ];
+    for (const m of memberships) {
+      if (
+        m.role === "CLIENT_REVIEWER" &&
+        !["GET", "HEAD"].includes(request.method) &&
+        ![
+          "AccountingReporting.preview",
+          "Accounting.previewReport",
+          "AccountingReporting.export",
+          "Accounting.exportReport",
+          "Accounting.requestReportExport",
+          "AccountingReporting.requestExport",
+          "Reports.view",
+          "Reports.request",
+          "Reports.download",
+          "XlsxExport.exportFinancialStatements",
+          "XlsxExport.exportReport",
+          "XlsxExport.exportApprovedRequest",
+          "WorkspaceSearch.search",
+        ].includes(handler)
+      )
+        throw new ForbiddenException(
+          "Assigned reviewers have read-only access.",
+        );
+      if (m.role !== "FIRM_PARTNER")
+        enforceAction(handler, request, m.extraAccess || []);
     }
     return true;
   }

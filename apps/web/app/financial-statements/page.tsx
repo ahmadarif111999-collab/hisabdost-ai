@@ -1,7 +1,8 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
-import { AppShell } from '@/components/AppShell';
+import {defaultEndDate,fiscalStart} from '@/lib/book-date';
+import { AppShell,useWorkspace } from '@/components/AppShell';
 import { ClientRequired } from '@/components/ClientRequired';
 import { Card, Input } from '@/components/Card';
 import { api, downloadBase64File, getBusinessId } from '@/lib/api';
@@ -49,15 +50,7 @@ type ExportResponse = {
   message?: string;
 };
 
-function defaultStartDate() {
-  const today = new Date(Date.now()+18_000_000);
-  const year = today.getUTCMonth() + 1 >= 7 ? today.getUTCFullYear() : today.getUTCFullYear() - 1;
-  return `${year}-07-01`;
-}
 
-function defaultEndDate() {
-  return new Date(Date.now()+18_000_000).toISOString().slice(0, 10);
-}
 
 function money(value: number) {
   const amount = Number(value || 0);
@@ -82,8 +75,9 @@ function formatCell(value: any) {
 }
 
 export default function FinancialStatementsPage() {
+  const {selectedBusiness}=useWorkspace();
   const [preview, setPreview] = useState<FinancialStatementsPreview | null>(null);
-  const [startDate, setStartDate] = useState(defaultStartDate());
+  const [startDate, setStartDate] = useState(fiscalStart(selectedBusiness));
   const [endDate, setEndDate] = useState(defaultEndDate());
   const [includeZeroBalances, setIncludeZeroBalances] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -269,8 +263,7 @@ export default function FinancialStatementsPage() {
               </div>
 
               <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                These beta financial statements are for internal accountant review before client,
-                tax, bank, or regulatory use.
+                Obtain accountant approval before sharing these statements externally.
               </div>
             </>
           )}

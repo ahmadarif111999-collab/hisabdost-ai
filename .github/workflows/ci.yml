@@ -92,6 +92,9 @@ jobs:
       - name: Build backend
         run: pnpm --filter @pakbooks/api build
 
+      - name: Verify access limits, local accounting date and line tax
+        run: node apps/api/verify-controls.cjs
+
       - name: Verify offline receipt recognition and review totals
         run: node apps/api/tests/embedded-ocr.cjs
 
