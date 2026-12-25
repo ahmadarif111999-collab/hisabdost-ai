@@ -812,6 +812,13 @@ export class AccountingService {
       select: {
         name: true, baseCurrency: true, fiscalYearStartMonth: true, fiscalYearStartDay: true,
         dashboardPreferences: true,
+        _count: { select: {
+          expenses: { where: { documentId: null } },
+          invoices: { where: { status: { in: ['DRAFT','SENT','OVERDUE'] } } },
+          aiActions: { where: { status: 'pending' } },
+          // Client users can only count their own requests.
+          reportRequests: { where: { status: 'pending', ...(access.firmMembership ? {} : { requestedById: userId }) } },
+        } },
         accounts: {
           where: { isActive: true }, orderBy: { code: 'asc' },
           select: { id: true, code: true, name: true, type: true, parentAccountId: true },
@@ -837,7 +844,8 @@ export class AccountingService {
       metrics: saved?.version === 1 && Array.isArray(saved.metrics) ? [...new Set(saved.metrics.filter((m): m is string => typeof m === 'string' && activeMetrics.includes(m)))] : activeMetrics,
       accountCodes: saved?.version === 1 && Array.isArray(saved.accountCodes) ? [...new Set(saved.accountCodes.filter((c): c is string => typeof c === 'string' && codes.has(c)))] : ['1000','1010','1100','2000'].filter(c => codes.has(c)),
     };
-    const [balances, performance, purchases, missingDocs, periods, pendingInvoices, pendingAiActions, pendingReportRequests] = await Promise.all([
+    const {expenses: missingDocs, invoices: pendingInvoices, aiActions: pendingAiActions, reportRequests: pendingReportRequests} = business._count;
+    const [balances, performance, purchases, periods] = await Promise.all([
       this.prisma.journalLine.groupBy({ by: ['accountId'], where: { account: { businessId, isActive: true }, journalEntry: { ...balanceJournalFilter, businessId, entryDate: { lt: end } } }, _sum: { debit: true, credit: true } }),
       // Match balanceJournalFilter, excluding closing transfers. Aggregate
       // before crossing the database boundary, including inactive GL heads.
@@ -856,12 +864,7 @@ export class AccountingService {
           AND j."entryDate"<${end}::timestamptz AT TIME ZONE 'UTC'
         GROUP BY 1`,
       this.prisma.expense.aggregate({ where: { businessId, kind: 'purchase', status: 'posted', expenseDate: { gte: start, lt: end } }, _sum: { amount: true } }),
-      this.prisma.expense.count({ where: { businessId, documentId: null } }),
       this.prisma.accountingPeriod.findMany({ where: { businessId, startDate: { lt: end }, endDate: { gte: start } }, orderBy: { startDate: 'asc' }, select: { startDate: true, endDate: true } }),
-      this.prisma.invoice.count({ where: { businessId, status: { in: ['DRAFT','SENT','OVERDUE'] } } }),
-      this.prisma.aiActionQueue.count({ where: { businessId, status: 'pending' } }),
-      // Same visibility restriction as ReportApprovalService.listRequests.
-      this.prisma.reportExportRequest.count({ where: { businessId, status: 'pending', ...(access.firmMembership ? {} : { requestedById: userId }) } }),
     ]);
     const chart = new Map(business.accounts.map(a => [a.id, a]));
     const totals = new Map(balances.map(row => [row.accountId, row._sum]));

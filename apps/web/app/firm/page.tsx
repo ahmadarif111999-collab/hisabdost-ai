@@ -3,49 +3,12 @@
 import {SavedProfile} from '@/components/SetupReview';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button, Card, Input } from '@/components/Card';
-import { api, setBusinessId } from '@/lib/api';
+import { api, setBusinessId, takePartnerHome } from '@/lib/api';
 
-type Client = {
-  id: string;
-  name: string;
-  city?: string;
-  businessType?: string;
-  nextDeadline?: {
-    title: string;
-    dueDate: string;
-  } | null;
-};
-
-type Member = {
-  id: string;
-  role: string;
-  user: {
-    name: string;
-    email: string;
-  };
-};
-
-type Dashboard = {
-  canManageTeam:boolean;
-  firm: {
-    name: string;
-    planName: string;
-    clientSlotLimit: number;
-    firmUserLimit: number;
-  };
-  clientSlotsUsed: number;
-  clientSlotLimit: number;
-  clients: Client[];
-  members: Member[];
-  pendingAiActions: number;
-  pendingAccountHeadRequests?: number;
-  pendingReportRequests?: number;
-  missingDocuments: number;
-  clientPendingInvoices: number;
-};
+import type { Client, Dashboard } from '@/lib/firm-dashboard';
 
 export default function FirmPage() {
   const router = useRouter();
@@ -69,8 +32,17 @@ export default function FirmPage() {
     }
   }
 
+  const started = useRef(false);
   useEffect(() => {
-    void load();
+    if (started.current) return;
+    started.current = true;
+    const initial = takePartnerHome();
+    if (initial) {
+      setData(initial);
+      setLoading(false);
+    } else {
+      void load();
+    }
   }, []);
 
   async function archiveClient(client: Client) {

@@ -1,3 +1,5 @@
+import type { Dashboard as FirmDashboard } from './firm-dashboard';
+
 const DEFAULT_API_URL =
   process.env.NODE_ENV === 'production'
     ? 'https://hisabdost-api.vercel.app'
@@ -21,7 +23,7 @@ export async function login<T extends { token: string }>(email: string, password
   const address = email.trim().toLowerCase();
   const demo = isProductionApi && /^client[1-5]@demo\.hisabdost\.invalid$/.test(address);
   const result = await request<T>('/auth/login', {
-    method: 'POST', skipAuth: true, body: JSON.stringify({ email: address, password }),
+    method: 'POST', skipAuth: true, body: JSON.stringify({ email: address, password, includePartnerHome: !demo }),
   }, demo);
   return demo && result?.token ? { ...result, token: demoPrefix + result.token } : result;
 }
@@ -44,6 +46,15 @@ export function takeSignInWorkspace(token: string) {
   return next?.token === token && Date.now() < next.expires ? next.value : undefined;
 }
 
+// A single handoff to the matching partner page. Reloads and all later
+// visits fetch a new dashboard. Never persist the team or firm data.
+let pendingHome: { token: string; data: FirmDashboard; expires: number } | undefined;
+export function takePartnerHome() {
+  const entry = pendingHome;
+  pendingHome = undefined;
+  return entry && entry.token === getToken() && Date.now() < entry.expires ? entry.data : undefined;
+}
+
 const TOKEN_KEY = 'pakbooks_token';
 const BUSINESS_KEY = 'pakbooks_business_id';
 
@@ -60,13 +71,21 @@ export function getToken() {
   return localStorage.getItem(TOKEN_KEY);
 }
 
-export function setToken(token: string, workspace?: SignInWorkspace) {
+export function setToken(token: string, workspace?: SignInWorkspace, home?: FirmDashboard) {
   if (typeof window === 'undefined') {
     return;
   }
 
   if (getToken() !== token) localStorage.removeItem(BUSINESS_KEY);
   localStorage.setItem(TOKEN_KEY, token);
+  pendingHome = undefined;
+  if (home && !isClientDemo(token)) {
+    const expires = Date.now() + 5000;
+    pendingHome = {token, data: home, expires};
+    window.setTimeout(() => {
+      if (pendingHome?.expires === expires) pendingHome = undefined;
+    }, 5000);
+  }
   pendingWorkspace = workspace ? {token, value: workspace, expires: Date.now() + 5000} : undefined;
 
   window.dispatchEvent(
@@ -80,6 +99,7 @@ export function clearToken() {
   }
 
   pendingWorkspace = undefined;
+  pendingHome = undefined;
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(BUSINESS_KEY);
 

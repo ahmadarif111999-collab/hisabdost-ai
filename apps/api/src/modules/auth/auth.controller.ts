@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Header, HttpCode, Post, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { Res, Body, Controller, Get, Header, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser, RequestUser } from '../../common/auth/current-user.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
 import { AuthService } from './auth.service';
@@ -16,8 +17,11 @@ export class AuthController {
 
   @Post('login')
   @Header('Cache-Control', 'no-store')
-  login(@Body() dto: LoginDto) {
-    return this.auth.login(dto);
+  login(@Body() dto: LoginDto, @Res({ passthrough: true }) response: Response) {
+    // Preview diagnostics contain only elapsed times after a successful login.
+    const timing = process.env.VERCEL_ENV === 'preview'
+      ? (value: string) => response.setHeader('Server-Timing', value) : undefined;
+    return this.auth.login(dto, timing);
   }
 
   @Get('partner-mail')

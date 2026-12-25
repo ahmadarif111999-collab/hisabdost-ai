@@ -60,6 +60,12 @@ The login page prepares the two dashboard routes while the user signs in. Menu p
 
 The release comparison uses 10, 20 and 50 separate authenticated browser contexts, four synthetic partners per group and the remaining users in five separate client companies. The protected tests cover first visits and simultaneous reads. The QA workbook distinguishes laptop and network timing from API response times. All existing numbered requirements remain in place.
 
+## Partner dashboard follow-up for batches 6, 12B, 15–16 and 18
+
+Partners may request the first dashboard in the login response after password verification. The query requires an active partner in the selected firm and the same user revision. Only the dashboard projection is returned. The browser consumes it once in memory. Refresh, later navigation, and old API responses still use the existing dashboard endpoint. Clients and non-partner staff do not receive this first dashboard.
+
+Client dashboard counts are read with the company, preserving the restriction on client report requests. Existing ledger, review, password and audit controls are unchanged. Successful preview sign-ins expose only elapsed server timings for diagnosis. Repeated protected tests use four partners plus 6, 16 and 46 clients in five dummy books. Check roles, the actual dashboard, journal count and four partner audit events per run. No schema change.
+
 ## Evidence and boundaries
 
 The release suites use isolated companies and authenticated Chrome sessions. They cover representative roles and workflows. They do not exhaust every role and action combination. The live check signs into all five demo accounts, verifies their dashboards, reload and sign-out, tests all 20 cross-company denials and checks 10 firm and team denials. No live client entries, tax rates, passwords or partner memberships were changed for testing.
