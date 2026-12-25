@@ -354,11 +354,7 @@ export function JournalEditor({
                 />
               </label>
             </div>
-            <p className="mt-3 text-xs text-slate-500">
-              The server validates the accounting period, permissions and all
-              selections before posting. {options.currency} · Journal voucher
-              (JV).
-            </p>
+
           </Card>
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -125,7 +125,7 @@ export default function PeriodsPage() {
   async function trimConflict(period: ConflictPeriod) {
     const businessId = getBusinessId();
     if (!businessId || !period.proposedEnd || correcting) return;
-    const reason = window.prompt(`Correct ${period.label} end date from ${period.endDate.slice(0,10)} to ${period.proposedEnd.slice(0,10)}? This creates a transition period. Enter an accounting reason to confirm.`);
+    const reason = window.prompt(`Correct ${period.label} end date from ${period.endDate.slice(0,10).split('-').reverse().join('/')} to ${period.proposedEnd.slice(0,10).split('-').reverse().join('/')}? This creates a transition period. Enter an accounting reason to confirm.`);
     if (!reason?.trim() || getBusinessId() !== businessId) return;
     setCorrecting(true); setError(''); setMessage('');
     try {
@@ -361,9 +361,9 @@ export default function PeriodsPage() {
               <h2 className="text-xl font-bold text-slate-900">Accounting calendar conflicts — {conflicts.businessName}</h2>
               <p className="mt-2 text-sm text-amber-800">Posting, opening balance changes and period closing are blocked while overlaps exist. Review the dates below. Nothing is corrected automatically.</p>
               <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-3">Period</th><th className="p-3">Dates (UTC)</th><th className="p-3">Status</th><th className="p-3">Journals</th><th className="p-3">Opening rows</th><th className="p-3">Correction</th></tr></thead><tbody>
-                {conflicts.periods.map(p => <tr key={p.id} className="border-t border-slate-200"><td className="p-3 font-semibold">{p.label}</td><td className="p-3">{p.startDate.slice(0,10)} – {p.endDate.slice(0,10)}</td><td className="p-3"><StatusBadge status={p.status}/></td><td className="p-3">{p.journalCount}</td><td className="p-3">{p.openingBalancesCount}</td><td className="p-3">{conflicts.canCorrect && p.proposedEnd ? <Button disabled={correcting} onClick={()=>trimConflict(p)}>Review end-date correction to {p.proposedEnd.slice(0,10)}</Button> : <span className="text-slate-500">Manual review required</span>}</td></tr>)}
+                {conflicts.periods.map(p => <tr key={p.id} className="border-t border-slate-200"><td className="p-3 font-semibold">{p.label}</td><td className="p-3">{p.startDate.slice(0,10).split('-').reverse().join('/')} – {p.endDate.slice(0,10).split('-').reverse().join('/')}</td><td className="p-3"><StatusBadge status={p.status}/></td><td className="p-3">{p.journalCount}</td><td className="p-3">{p.openingBalancesCount}</td><td className="p-3">{conflicts.canCorrect && p.proposedEnd ? <Button disabled={correcting} onClick={()=>trimConflict(p)}>Review end-date correction to {p.proposedEnd.slice(0,10).split('-').reverse().join('/')}</Button> : <span className="text-slate-500">Manual review required</span>}</td></tr>)}
               </tbody></table></div>
-              <p className="mt-3 text-xs text-slate-500">A suggested end date is not a guarantee of safety. The server checks linked journals, opening balances and period status again before saving. If blocked, retain all records and arrange an individual reconciliation.</p>
+              <p className="mt-3 text-xs text-slate-500">Review linked journals and opening balances before changing a date.</p>
             </Card>
           )}
           {data && !conflicts?.conflicts.length && (

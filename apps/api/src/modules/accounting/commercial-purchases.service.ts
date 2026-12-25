@@ -1,3 +1,4 @@
+import {assignedGrant} from '../../common/auth/action-access';
 import { commercialContact, readCommercialContact } from '../../common/commercial-contact';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -18,9 +19,10 @@ function dateOnly(value: string) {
   return date;
 }
 const firmRoles = ['OWNER','ADMIN','ACCOUNTANT','FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','FIRM_ACCOUNTANT','SUPER_ADMIN'];
-function permissions(access: Pick<Awaited<ReturnType<BusinessesService['getVoucherAccess']>>, 'firmMembership' | 'clientMembership'>) {
+function permissions(access: Pick<Awaited<ReturnType<BusinessesService['getVoucherAccess']>>, 'firmMembership' | 'clientMembership'>,kind?:string) {
   const firm = !!access.firmMembership && firmRoles.includes(access.firmMembership.role);
-  return { firm, canPost: firm || !!access.clientMembership && ['CLIENT_OWNER','CLIENT_MANAGER'].includes(access.clientMembership.role) };
+  const codes=kind?[kind==='purchase'?'BUY':'EXPENSE']:['BUY','EXPENSE'];
+  return { firm, canPost: firm || codes.some(k=>assignedGrant(access.clientMembership,k)) || !!access.clientMembership && ['CLIENT_OWNER','CLIENT_MANAGER'].includes(access.clientMembership.role) };
 }
 
 @Injectable()
@@ -56,7 +58,7 @@ export class CommercialPurchasesService {
   async create(userId: string, businessId: string, dto: CommercialPurchaseDto,
     onPosted?: (tx: Prisma.TransactionClient, id: string, reference: string, journal: string) => Promise<void>) {
     const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
-    const { firm, canPost } = permissions(access);
+    const { firm, canPost } = permissions(access,dto.kind);
     if (!canPost) throw new ForbiddenException('Authorized accounting access is required to post purchase and expense vouchers.');
     if (!dto.operationId || !['purchase','expense'].includes(dto.kind) || !['payable','paid'].includes(dto.paymentMode) || !['recoverable','nonrecoverable'].includes(dto.taxTreatment)) throw new BadRequestException('Invalid voucher kind, payment mode, tax treatment or posting operation.');
     const date = dateOnly(dto.date);

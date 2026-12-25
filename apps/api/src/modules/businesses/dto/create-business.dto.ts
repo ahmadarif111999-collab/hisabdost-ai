@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import { IsIn, ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min, MaxLength, Matches, ValidateNested } from 'class-validator';
 
 export class OnboardingAccountDto {
+  @IsOptional() @IsBoolean() requiresReview?:boolean;
   @Matches(/^[A-Za-z0-9._-]{1,20}$/) code!: string;
   @IsString() @MaxLength(120) name!: string;
   @IsEnum(AccountType) type!: AccountType;

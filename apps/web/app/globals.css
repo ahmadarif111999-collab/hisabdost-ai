@@ -13,6 +13,7 @@ body {
 }
 
 .hd-workspace { background: #f6f7f9; }
+.hd-open-nav {display:none}
 .hd-command { background: #162c38; }
 .hd-workspace :focus-visible { outline: 2px solid #087c65; outline-offset: 3px; }
 .hd-workspace .hd-command :focus-visible { outline-color: #a7f3d0; }
@@ -90,7 +91,11 @@ body {
   .hd-selection > a { grid-column: 2; grid-row: 2; justify-self: end; align-self: end; }
   .hd-selection:not(:has(> a)) > div:has(#hd-client) { grid-column: 1 / -1; }
   .hd-tools { grid-column: 1 / -1; width: 100%; justify-content: space-between; gap: .25rem; flex-wrap: wrap; }
-  .hd-workspace nav[aria-label="ERP modules"] { overflow-x: auto; flex-wrap: nowrap; gap: 0; padding-inline: .35rem; }
+  .hd-open-nav {display:block}
+  .hd-workspace nav[aria-label="ERP modules"][data-expanded="false"]{display:none}
+  .hd-workspace nav[aria-label="ERP modules"] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:.25rem}
+  .hd-workspace nav[aria-label="ERP modules"] > div > :is(a,button) {width:100%;text-align:center;font-size:.78rem}
+  .hd-workspace nav[aria-label="ERP modules"] .hd-dropdown {position:fixed;max-height:65vh;overflow:auto}
   .hd-workspace nav[aria-label="ERP modules"] > div { flex-shrink: 0; }
   .hd-workspace nav[aria-label="ERP modules"] > div > :is(a,button) { padding: .65rem .55rem; }
   .hd-workspace nav .hd-dropdown { top: auto; bottom: 1rem; left: .75rem; right: .75rem; }

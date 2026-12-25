@@ -1,3 +1,4 @@
+import {bookDate} from '../../common/book-date';
 import { extensions, attachOpenings, customCentres, validateProfile } from './setup-extras';
 import { importCentres, parseSelection, templatesFor } from './cost-centre-templates.util';
 import { cleanTaxIdentifier, taxIdentifierErrors } from '@pakbooks/shared/tax-identifiers.cjs';
@@ -233,7 +234,7 @@ export class BusinessesService {
         for (const a of setup.additionalAccounts) {
           if (!/^[A-Za-z0-9._-]{1,20}$/.test(a.code) || !a.name.trim() || usedCodes.has(a.code.toLowerCase()) || usedNames.has(a.name.trim().toLowerCase())) throw new BadRequestException('Additional account codes and names must be distinct from the library and selected heads.');
           usedCodes.add(a.code.toLowerCase()); usedNames.add(a.name.trim().toLowerCase());
-          accounts.push({ code: a.code, name: a.name.trim(), type: a.type, isSystem: false, isActive: true, requiresReview: /tax|withholding|salary/i.test(a.name) });
+          accounts.push({ code: a.code, name: a.name.trim(), type: a.type, isSystem: false, isActive: true, requiresReview: !!a.requiresReview||/tax|withholding|salary/i.test(a.name) });
         }
         const map = new Map(accounts.map(a => [a.code, a]));
         if (setup.dashboardMetrics.some(m => !this.onboardingMetrics.includes(m)) || setup.dashboardAccountCodes.some(c => !map.has(c))) throw new BadRequestException('Invalid dashboard configuration.');
@@ -261,7 +262,7 @@ export class BusinessesService {
         isSecpRegistered: dto.isSecpRegistered ?? false, status: 'active',
         ...(setup ? { fiscalYearStartMonth: month, fiscalYearStartDay: day, dashboardPreferences: { version: 1, metrics: [...new Set(setup.dashboardMetrics)], accountCodes: [...new Set(setup.dashboardAccountCodes)] } } : {}),
         accounts: { create: accounts },
-        complianceEvents: { create: [{ title: 'Monthly bookkeeping close', authority: 'Internal', dueDate: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 5), notes: 'Review sales, purchases, expenses, receipts, receivables, payables, and send to accountant.' }] },
+        complianceEvents: { create: [{ title: 'Monthly bookkeeping close', authority: 'Internal', dueDate: new Date(Date.UTC(bookDate().getUTCFullYear(), bookDate().getUTCMonth() + 1, 5)), notes: 'Review sales, purchases, expenses, receipts, receivables, payables, and send to accountant.' }] },
 
       }, include: { accounts: true, complianceEvents: true, organization: true } });
       if (setup) {

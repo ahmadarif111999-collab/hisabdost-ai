@@ -47,6 +47,121 @@ const staffPresets = [
   { title: "Operations coordinator", grant: "CENTRE_EDIT" },
 ];
 
+function Rights({
+  role,
+  capabilities,
+  initial,
+  selected,
+  change,
+}: {
+  role: Role;
+  capabilities: Record<string, string>;
+  initial?: string[];
+  selected?: string[];
+  change?: (ids: string[]) => void;
+}) {
+  const [draft, set] = useState(initial || []),
+    [query, Q] = useState("");
+  const values = selected || draft;
+  const grants = role.extras.filter((id) => !id.startsWith("LIMIT_"));
+  const limits = role.extras.filter((id) => id.startsWith("LIMIT_"));
+  const categories = Array.from(
+    new Set(limits.map((id) => capabilities[id].split(" · ")[1])),
+  );
+  function check(id: string) {
+    const restricted = id.startsWith("LIMIT_"),
+      checked = values.includes(id);
+    const label = restricted
+      ? capabilities[id].split(" · ").slice(2).join(" · ")
+      : capabilities[id];
+    return (
+      <label key={id} className="flex gap-2 items-start py-1.5">
+        <input
+          type="checkbox"
+          className="mt-1 accent-emerald-700"
+          checked={checked}
+          onChange={(e) => {
+            const next = e.target.checked
+              ? [...values, id]
+              : values.filter((x) => x !== id);
+            set(next);
+            change?.(next);
+          }}
+        />
+        <span>{label}</span>
+      </label>
+    );
+  }
+  const summary = (ids: string[]) =>
+    ids.length
+      ? ids.map((id) => capabilities[id]).join(" • ")
+      : "Role defaults";
+  return (
+    <div className="space-y-3 text-sm">
+      {initial &&
+        values.map((id) => (
+          <input type="hidden" key={id} name="extraAccess" value={id} />
+        ))}
+      {!!grants.length && (
+        <div>
+          <h3 className="font-semibold">Additional access</h3>
+          {grants.map(check)}
+        </div>
+      )}
+      {!!limits.length && (
+        <details className="rounded-lg border p-3">
+          <summary className="cursor-pointer font-semibold">
+            Restrict actions (
+            {values.filter((id) => limits.includes(id)).length})
+          </summary>
+          <p className="my-2 text-xs text-slate-600">
+            Check an action to block it. Removing a restriction restores the
+            normal role and company rules. Related figures may still appear in
+            other reports and dashboards.
+          </p>
+          <input
+            type="search"
+            placeholder="Find an action"
+            aria-label="Find an action"
+            className="mb-2 rounded border px-2 py-1 w-full"
+            value={query}
+            onChange={(e) => Q(e.target.value)}
+          />
+          {categories.map((category) => {
+            const matches = limits.filter(
+              (id) =>
+                capabilities[id].split(" · ")[1] === category &&
+                capabilities[id].toLowerCase().includes(query.toLowerCase()),
+            );
+            return matches.length ? (
+              <details
+                className="border-t py-2"
+                key={category}
+                open={query ? true : undefined}
+              >
+                <summary className="cursor-pointer font-semibold">
+                  {category} ·{" "}
+                  {matches.filter((id) => values.includes(id)).length} blocked
+                </summary>
+                {matches.map(check)}
+              </details>
+            ) : null;
+          })}
+        </details>
+      )}
+      <div className="rounded-lg bg-slate-50 p-3 text-xs space-y-2">
+        {initial && (
+          <p>
+            <strong>Current</strong> · {summary(initial)}
+          </p>
+        )}
+        <p>
+          <strong>Proposed</strong> · {role.label} · {summary(values)}
+        </p>
+      </div>
+    </div>
+  );
+}
 export default function TeamPage() {
   const { userId, businessId } = useWorkspace();
   const [team, setTeam] = useState<Team>(),
@@ -113,6 +228,7 @@ export default function TeamPage() {
                 revision: action.edit.revision,
                 designation: changes.get("designation"),
                 extraAccess: changes.getAll("extraAccess"),
+                addCompanies: changes.getAll("addCompanies"),
               }
             : {}),
         }
@@ -241,6 +357,13 @@ export default function TeamPage() {
                   ))}
                 </div>
                 {client && (
+                  <p className="text-sm text-slate-600">
+                    For restricted firm staff, choose Assigned staff or Assigned
+                    reviewer. Once they accept, use Edit access to assign more
+                    companies.
+                  </p>
+                )}
+                {client && (
                   <label className={label}>
                     Company
                     <Select
@@ -278,33 +401,47 @@ export default function TeamPage() {
                       ))}
                   </Select>
                 </label>
-                {role === "CLIENT_STAFF" && selected.extras.includes("CUSTOMER_EDIT") && (
-                  <div className="space-y-2 rounded-lg border border-slate-200 p-3 text-sm">
-                    <h3 className="font-semibold">Start with a designation</h3>
-                    <p className="text-slate-600">
-                      Choose a preset to replace your selections, then adjust the permissions below.
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {staffPresets.filter((p) => selected.extras.includes(p.grant)).map((p) => (
+                {role === "CLIENT_STAFF" &&
+                  selected.extras.includes("CUSTOMER_EDIT") && (
+                    <div className="space-y-2 rounded-lg border border-slate-200 p-3 text-sm">
+                      <h3 className="font-semibold">
+                        Start with a designation
+                      </h3>
+                      <p className="text-slate-600">
+                        Choose a preset to replace your selections, then adjust
+                        the permissions below.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {staffPresets
+                          .filter((p) => selected.extras.includes(p.grant))
+                          .map((p) => (
+                            <button
+                              key={p.grant}
+                              type="button"
+                              className="rounded-md border px-2 py-1.5 text-emerald-900 aria-pressed:bg-emerald-100"
+                              aria-pressed={
+                                designation === p.title &&
+                                extras.length === 1 &&
+                                extras[0] === p.grant
+                              }
+                              onClick={() => {
+                                setDesignation(p.title);
+                                setExtras([p.grant]);
+                              }}
+                            >
+                              {p.title}
+                            </button>
+                          ))}
                         <button
-                          key={p.grant}
                           type="button"
-                          className="rounded-md border px-2 py-1.5 text-emerald-900 aria-pressed:bg-emerald-100"
-                          aria-pressed={designation === p.title && extras.length === 1 && extras[0] === p.grant}
-                          onClick={() => {
-                            setDesignation(p.title);
-                            setExtras([p.grant]);
-                          }}
+                          className={link}
+                          onClick={() => choose(role)}
                         >
-                          {p.title}
+                          Reset to role defaults
                         </button>
-                      ))}
-                      <button type="button" className={link} onClick={() => choose(role)}>
-                        Reset to role defaults
-                      </button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
                 <label className={label}>
                   Designation (optional)
                   <Input
@@ -326,29 +463,13 @@ export default function TeamPage() {
                     removing users.
                   </label>
                 )}
-                {selected.extras.length > 0 && (
-                  <div className="space-y-2 text-sm">
-                    <h3 className="font-semibold">Additional access · {extras.length} selected</h3>
-                    {client && <p className="text-slate-600">Applies only to the selected company. Editing the title alone leaves access unchanged.</p>}
-                    {selected.extras.map((id) => (
-                      <label className="flex items-start gap-2" key={id}>
-                        <input
-                          className="mt-1"
-                          type="checkbox"
-                          checked={extras.includes(id)}
-                          onChange={(e) =>
-                            setExtras(
-                              e.target.checked
-                                ? [...extras, id]
-                                : extras.filter((x) => x !== id),
-                            )
-                          }
-                        />
-                        {team.capabilities[id]}
-                      </label>
-                    ))}
-                  </div>
-                )}
+                <Rights
+                  key={role + company}
+                  role={selected}
+                  capabilities={team.capabilities}
+                  selected={extras}
+                  change={setExtras}
+                />
               </fieldset>
               {!team.mailEnabled && (
                 <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-950">
@@ -413,22 +534,45 @@ export default function TeamPage() {
                           ?.defaults
                       }
                     </p>
-                    {team.roles
-                      .find((r) => r.id === action.edit?.role)
-                      ?.extras.map((id) => (
-                        <label key={id} className="flex items-start gap-2">
-                          <input
-                            className="mt-1"
-                            type="checkbox"
-                            name="extraAccess"
-                            value={id}
-                            defaultChecked={action.edit?.extraAccess.includes(
-                              id,
-                            )}
-                          />
-                          {team.capabilities[id]}
-                        </label>
-                      ))}
+                    <Rights
+                      role={team.roles.find((r) => r.id === action.edit?.role)!}
+                      capabilities={team.capabilities}
+                      initial={action.edit.extraAccess}
+                    />
+                    {["CLIENT_ASSIGNED", "CLIENT_REVIEWER"].includes(
+                      action.edit.role,
+                    ) && (
+                      <div className="rounded-lg border p-3">
+                        <h3 className="font-semibold">
+                          Assign additional companies
+                        </h3>
+                        <p className="mb-2 text-xs">
+                          Selected companies receive the proposed permissions
+                          immediately. Edit or revoke existing assignments
+                          individually.
+                        </p>
+                        {team.companies.map((c) => {
+                          const assigned = team.clients.some(
+                            (m) =>
+                              m.userId === action.edit?.userId &&
+                              m.businessId === c.id,
+                          );
+                          return (
+                            <label key={c.id} className="flex gap-2 py-1">
+                              <input
+                                type="checkbox"
+                                name="addCompanies"
+                                value={c.id}
+                                disabled={assigned}
+                                defaultChecked={assigned}
+                              />
+                              {c.name}
+                              {assigned ? " · Assigned" : ""}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
                     <p className="text-xs">
                       This keeps the assigned role and ends previous sessions.
                     </p>

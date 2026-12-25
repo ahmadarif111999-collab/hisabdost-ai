@@ -1,3 +1,4 @@
+import {assignedGrant} from '../../common/auth/action-access';
 import { commercialContact, readCommercialContact } from '../../common/commercial-contact';
 import { findOrCreatePostingParty, lockPartyMaster } from '../../common/party-master.util';
 import {
@@ -107,7 +108,9 @@ export class InvoicesService {
     const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
     const firm = Boolean(access.firmMembership && firmRoles.includes(access.firmMembership.role));
     const client = Boolean(access.clientMembership && ['CLIENT_OWNER','CLIENT_MANAGER'].includes(access.clientMembership.role));
-    if (!firm && !client) throw new ForbiddenException('Authorized accounting access is required to post invoices.');
+    const salesOnly=assignedGrant(access.clientMembership,'SALE');
+    if(salesOnly&&(!dto.customerId||dto.customerName))throw new ForbiddenException('Select an existing customer.');
+    if (!firm && !client&&!salesOnly) throw new ForbiddenException('Authorized accounting access is required to post invoices.');
     if (dto.customerId && dto.customerName) throw new BadRequestException('Select a customer or enter a legacy customer name, not both.');
     if (dto.customerId && !dto.operationId) throw new BadRequestException('Posting operation ID is required.');
     // Keep legacy name-based callers working, but never implicitly create a party for the new UI.

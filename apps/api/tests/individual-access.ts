@@ -124,7 +124,20 @@ export async function verifyIndividualAccess(prisma: PrismaService) {
   const team=new TeamService(prisma,businesses);
   const roster=await team.list(user.id);
   assert.equal(roster.mailEnabled,false);
-  assert.equal(roster.roles.length,7);
+  assert.deepEqual(roster.roles.map(r=>r.id).sort(),[
+    'CLIENT_ASSIGNED','CLIENT_MANAGER','CLIENT_OWNER','CLIENT_REVIEWER','CLIENT_STAFF',
+    'FIRM_ACCOUNTANT','FIRM_MANAGER','FIRM_PARTNER','FIRM_STAFF',
+  ]);
+  const choices=(id:string)=>roster.roles.find(r=>r.id===id)!.extras;
+  assert.deepEqual(choices('FIRM_PARTNER'),[]);
+  for(const id of ['CLIENT_ASSIGNED','CLIENT_REVIEWER']){
+    assert(!choices(id).some(key=>key==='FIRM_BILLING'||key==='TEMPLATES'||key.startsWith('LIMIT_FILE_')));
+  }
+  for(const grant of ['SALE','BUY','EXPENSE','JV','BPV','BRV','CPV','CRV','CV']){
+    assert(choices('CLIENT_ASSIGNED').includes(grant));
+    assert(choices('CLIENT_STAFF').includes(grant));
+    assert(!choices('CLIENT_REVIEWER').includes(grant));
+  }
   const invitation={email:randomUUID()+'@example.invalid',password:password3,role:'FIRM_PARTNER',designation:'Partner',businessId:'',extraAccess:[]};
   await assert.rejects(team.invite(user.id,{...invitation,password:randomUUID()}),/Verify/);
   await assert.rejects(team.invite(user.id,{...invitation,role:'CLIENT_STAFF',businessId:'some-id',extraAccess:['TEMPLATES']}),/valid scope/);
