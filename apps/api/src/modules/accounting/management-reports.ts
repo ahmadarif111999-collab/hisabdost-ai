@@ -100,7 +100,7 @@ export class ManagementReports {
     private approvals: ReportApprovalService,
     private refs: ReferenceNumbersService,
   ) {}
-  private async access(userId: string, businessId: string) {
+  async access(userId: string, businessId: string) {
     const a = await this.businesses.getVoucherAccess(userId, businessId);
     const permission = await this.db.reportPermission.findUnique({
       where: { businessId },

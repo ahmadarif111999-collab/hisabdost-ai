@@ -15,6 +15,7 @@ const synonyms: Record<string, string[]> = {
   "/accounts": ["coa", "account heads", "chart of accounts"],
   "/cost-centres": ["cc", "cost centers", "cost centre list"],
   "/ledgers": ["general ledger", "gl", "khata"],
+  "/intelligence": ["financial intelligence", "explain profit", "profit change", "reconciliation", "month end review", "audit checklist", "financial analysis"],
   "/financial-statements": ["balance sheet", "income statement", "profit and loss", "cash flow"],
   "/reports/receivables": ["receivables", "customer ageing", "customer aging"],
   "/reports/payables": ["payables", "vendor ageing", "supplier aging"],

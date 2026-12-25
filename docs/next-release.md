@@ -71,3 +71,7 @@ Client dashboard counts are read with the company, preserving the restriction on
 The release suites use isolated companies and authenticated Chrome sessions. They cover representative roles and workflows. They do not exhaust every role and action combination. The live check signs into all five demo accounts, verifies their dashboards, reload and sign-out, tests all 20 cross-company denials and checks 10 firm and team denials. No live client entries, tax rates, passwords or partner memberships were changed for testing.
 
 Testing uses dummy records. Retain private credentials outside reports. The visual cleanup does not certify regulatory compliance, production backups or readiness for real financial data. Local save measurements do not establish performance under live load.
+
+## Financial Intelligence · FI-1 to FI-3
+
+[Financial Intelligence roadmap](financial-intelligence.md) tracks the new work separately from Phase II. Monthly comparisons, party controls and the review checklist share an authenticated report screen. The local Chrome fixture matched prior profit of 1,100.00 and current profit of 1,300.01, identified one pair of possible duplicates, and checked both sides of the party subledger. Company switching, English and Urdu, mobile layout, restricted profiles and journal preservation passed. See the PR for hosted release evidence.
