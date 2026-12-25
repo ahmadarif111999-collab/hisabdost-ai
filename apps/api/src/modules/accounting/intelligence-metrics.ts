@@ -273,7 +273,27 @@ export async function closing(tx: Tx, businessId: string, d: Dates) {
   });
   const checked = journals.slice(0, 300);
   const groups = repeatCandidates(checked);
-  const refs = await references(tx, businessId, groups.flat());
+  const ranked = checked
+    .map((e) => ({
+      id: e.id,
+      day: iso(e.entryDate),
+      total: e.lines.reduce((v, l) => v.plus(l.debit), new Decimal(0)),
+    }))
+    .sort((a, b) => a.total.cmp(b.total));
+  const n = ranked.length;
+  const median =
+    n < 5
+      ? null
+      : ranked[Math.floor((n - 1) / 2)].total
+          .plus(ranked[Math.floor(n / 2)].total)
+          .div(2);
+  const unusual = median?.gt(0)
+    ? ranked.filter((e) => e.total.gte(median.times(3))).reverse()
+    : [];
+  const refs = await references(tx, businessId, [
+    ...groups.flat(),
+    ...unusual.map((e) => e.id),
+  ]);
   const rows = new Map(checked.map((e) => [e.id, e]));
   const duplicates = groups.map((ids) => {
     const first = rows.get(ids[0])!;
@@ -286,10 +306,84 @@ export async function closing(tx: Tx, businessId: string, d: Dates) {
     };
   });
   return {
+    median: median?.toFixed(2) ?? null,
+    unusual: unusual.map((e) => ({
+      day: e.day,
+      amount: e.total.toFixed(2),
+      reference: refs.get(e.id) ?? null,
+    })),
     missing,
     drafts,
     duplicates,
     checked: checked.length,
     more: journals.length > 300,
   };
+}
+
+// Scenario only. Include posted history but exclude generated carry-forwards,
+// so opening balances are never counted twice.
+export async function cashScenario(tx: Tx, businessId: string, d: Dates) {
+  const heads = await tx.account.findMany({
+    where: { businessId, type: "ASSET" },
+    select: { id: true, code: true, name: true },
+  });
+  const cash = heads.filter(
+    (a) =>
+      ["1000", "1010", "1020"].includes(a.code) ||
+      /cash|bank|wallet|easypaisa|jazzcash/i.test(a.name),
+  );
+  const sum = async (until: Date) => {
+    const row = await tx.journalLine.aggregate({
+      where: {
+        accountId: { in: cash.map((a) => a.id) },
+        journalEntry: {
+          businessId,
+          ...balanceJournalFilter,
+          entryDate: { lt: until },
+        },
+      },
+      _sum: { debit: true, credit: true },
+    });
+    return new Decimal(row._sum.debit ?? 0).minus(row._sum.credit ?? 0);
+  };
+  const start = await sum(new Date(d.from)),
+    end = await sum(dayAfter(d.to)),
+    net = end.minus(start);
+  return {
+    heads: cash.map((a) => a.code + " · " + a.name),
+    opening: start.toFixed(2),
+    closing: end.toFixed(2),
+    net: net.toFixed(2),
+    scenario: d.ongoing || !cash.length ? null : end.plus(net).toFixed(2),
+  };
+}
+export async function trend(tx: Tx, businessId: string, d: Dates) {
+  if (d.from < "1901-03-01")
+    throw new BadRequestException("Choose a month from March 1901.");
+  const p = reviewDates(d.previousFrom.slice(0, 7));
+  const before = await movements(tx, businessId, p),
+    now = await movements(tx, businessId, d);
+  return [
+    {
+      from: p.previousFrom,
+      to: p.previousTo,
+      income: before.income.previous,
+      expenses: before.expenses.previous,
+      profit: before.profit.previous,
+    },
+    {
+      from: p.from,
+      to: p.to,
+      income: before.income.current,
+      expenses: before.expenses.current,
+      profit: before.profit.current,
+    },
+    {
+      from: d.from,
+      to: d.to,
+      income: now.income.current,
+      expenses: now.expenses.current,
+      profit: now.profit.current,
+    },
+  ];
 }

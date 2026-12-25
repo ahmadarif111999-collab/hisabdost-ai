@@ -216,7 +216,7 @@ limit(
   "Open management analysis",
   "Reports.view Reports.download Reports.request",
 );
-limit("Reports", "INTELLIGENCE", "Open Financial Intelligence", "Intelligence.review Intelligence.evidence");
+limit("Reports", "INTELLIGENCE", "Open Financial Intelligence", "Intelligence.review Intelligence.evidence Intelligence.provider Intelligence.configure Intelligence.guide");
 limit("Reports", "COPY", "Create document copies", "Copies.create");
 limit("Reports", "AGED", "Open receivables and payables analysis");
 limit("Reports", "CENTRE", "Open cost centre analysis");
@@ -299,6 +299,8 @@ export function enforceAction(handler: string, req: any, rights: string[]) {
     params = req.params || {},
     codes = [...(actions.get(handler) || [])];
   const add = (k: string) => codes.push("LIMIT_" + k);
+  if (["Intelligence.provider","Intelligence.configure","Intelligence.guide"].includes(handler)) add("ANALYSIS");
+  if (handler === "Intelligence.review" && body.topic === "liquidity") add("cash-bank");
   if (handler === "BankReview.bank") {
     ["INTELLIGENCE","ANALYSIS","ALLOCATE","general-ledger","cash-bank","JOURNALS","QUEUE"].forEach(add);
     if(body.op==="submit") ["PROPOSE","JV"].forEach(add);

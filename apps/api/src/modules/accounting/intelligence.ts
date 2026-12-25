@@ -9,12 +9,9 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import {
-  advisoryConfig,
-  insights,
-  rankFocus,
-  reserveAdvisory,
-} from "./advisory";
+import { insights } from "./advisory";
+import { GuideSetting, GuideQuery, provider, askGuide } from "./free-guide";
+import { cashScenario, trend } from "./intelligence-metrics";
 import {
   IsBoolean,
   IsOptional,
@@ -49,7 +46,15 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-const topics = ["profit", "income", "expenses", "controls", "close"] as const;
+const topics = [
+  "profit",
+  "income",
+  "expenses",
+  "controls",
+  "close",
+  "trend",
+  "liquidity",
+] as const;
 class Review {
   @IsOptional() @IsBoolean() requestRanking?: boolean;
   @IsIn([...topics]) topic!: (typeof topics)[number];
@@ -64,12 +69,11 @@ export class IntelligenceService {
   ) {}
   private async reconcile(tx: Tx, businessId: string, d: Dates) {
     const side = async (kind: "customer" | "vendor") => {
-      const { totals, reconciliation: r } = await this.parties.snapshot(
-        tx,
-        businessId,
-        kind,
-        new Date(d.to),
-      );
+      const {
+        rows,
+        totals,
+        reconciliation: r,
+      } = await this.parties.snapshot(tx, businessId, kind, new Date(d.to));
       return {
         kind,
         control: r.glBalance,
@@ -79,6 +83,15 @@ export class IntelligenceService {
         gap: r.unexplainedDifference,
         issues: r.issues.length,
         configured: r.controlAccounts.length > 0,
+        outstanding: totals.outstanding,
+        late: rows
+          .map((x) => ({
+            name: x.name,
+            amount: new Prisma.Decimal(x.ageing["61-90"]).plus(x.ageing["90+"]),
+          }))
+          .filter((x) => x.amount.gt(0))
+          .sort((a, b) => b.amount.cmp(a.amount))
+          .map((x) => ({ name: x.name, amount: x.amount.toFixed(2) })),
         overdue: totals.overdue,
         advances: totals.unallocated,
       };
@@ -97,9 +110,13 @@ export class IntelligenceService {
             ? { evidence: await evidence(tx, businessId, d, query) }
             : query.topic === "controls"
               ? { controls: await this.reconcile(tx, businessId, d) }
-              : query.topic === "close"
-                ? { close: await closing(tx, businessId, d) }
-                : { performance: await movements(tx, businessId, d) };
+              : query.topic === "liquidity"
+                ? { liquidity: await cashScenario(tx, businessId, d) }
+                : query.topic === "trend"
+                  ? { trend: await trend(tx, businessId, d) }
+                  : query.topic === "close"
+                    ? { close: await closing(tx, businessId, d) }
+                    : { performance: await movements(tx, businessId, d) };
         await tx.auditLog.create({
           data: {
             businessId,
@@ -126,54 +143,50 @@ export class IntelligenceService {
     );
     if (!("performance" in view) || !view.performance) return view;
     const context = insights(view.performance);
-    let available = false,
-      source = "local";
-    if (
-      process.env.FI_PROCESSING === "directions-v1" &&
-      context.risks.length > 1 &&
-      access.firm
-    ) {
-      const partner = await this.db.organizationMember.findFirst({
-        where: {
-          userId,
-          organizationId: access.organizationId,
-          status: "active",
-          role: "FIRM_PARTNER",
-        },
-        select: { id: true },
-      });
-      const config = advisoryConfig(businessId, userId, !!partner);
-      available = !!config;
-      if (
-        config &&
-        "requestRanking" in query &&
-        query.requestRanking === true
-      ) {
-        source = "fallback";
-        if (
-          await reserveAdvisory(
-            this.db,
-            businessId,
-            userId,
-            access.organizationId,
-            config.limit,
-          )
-        ) {
-          const focus = await rankFocus(context, config.key);
-          if (focus) {
-            context.focus = focus;
-            source = "model";
-          }
-        }
-      }
-    }
-    return { ...view, advice: { ...context, available, source } };
+    return {
+      ...view,
+      advice: { ...context, available: false, source: "local" },
+    };
+  }
+  async guide(
+    userId: string,
+    businessId: string,
+    q?: GuideQuery | GuideSetting,
+  ) {
+    const { organizationId } = await this.reports.access(userId, businessId);
+    const s = { userId, businessId, organizationId };
+    return q && "subject" in q
+      ? askGuide(this.db, s, q)
+      : provider(this.db, s, q?.mode);
   }
 }
 @Controller("intelligence/businesses/:businessId")
 @UseGuards(JwtAuthGuard)
 export class IntelligenceController {
   constructor(private service: IntelligenceService) {}
+  @Post("provider")
+  @Header("Cache-Control", "private, no-store")
+  provider(@CurrentUser() user: RequestUser, @Param("businessId") id: string) {
+    return this.service.guide(user.sub, id);
+  }
+  @Post("configure")
+  @Header("Cache-Control", "private, no-store")
+  configure(
+    @CurrentUser() user: RequestUser,
+    @Param("businessId") id: string,
+    @Body() q: GuideSetting,
+  ) {
+    return this.service.guide(user.sub, id, q);
+  }
+  @Post("guide")
+  @Header("Cache-Control", "private, no-store")
+  guide(
+    @CurrentUser() user: RequestUser,
+    @Param("businessId") id: string,
+    @Body() q: GuideQuery,
+  ) {
+    return this.service.guide(user.sub, id, q);
+  }
   @Post("review")
   @Header("Cache-Control", "private, no-store")
   review(

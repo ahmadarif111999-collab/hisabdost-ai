@@ -127,7 +127,7 @@ console.log(
 // Financial Intelligence · reconciliation, authorization and the optional ranking boundary.
 {
   const { parseBank, reconcileStage } = require("./dist/modules/accounting/bank-review");
-  const { advisoryConfig, insights, rankFocus } = require("./dist/modules/accounting/advisory");
+  const { insights } = require("./dist/modules/accounting/advisory");
   const h="Date,Reference,Amount,Balance\n";
   const parse=rows=>parseBank(h+rows,"2026-01-01","2026-01-31");
   const a="2026-01-05,A,20.10,21.10";
@@ -147,22 +147,11 @@ console.log(
   for(const key of ["ANALYSIS","INTELLIGENCE","ALLOCATE","cash-bank","general-ledger","JOURNALS","QUEUE"])denied("BankReview.bank",key,{op:"view"});
   for(const [op,key] of [["approve","DECIDE"],["submit","PROPOSE"],["submit","JV"],["undo","REVERSE"]])denied("BankReview.bank",key,{op});
   for(const key of ["INTELLIGENCE","STATEMENTS","profit-loss","SUBLEDGER","missing-documents","PURCHASES","VIEW_DOC"])denied("Reports.download",key,{kind:"workpapers"});
-  assert.equal(advisoryConfig("x","y",false),null);
   const p=insights({income:{current:"510",previous:"500",change:"10"},expenses:{current:"250",previous:"200",change:"50"},profit:{current:"260",previous:"300",change:"-40"},drivers:[{kind:"expenses",code:"CONFIDENTIAL",impact:"-50"}]});
   assert.equal(p.current,"50.98");assert.equal(p.points,"-9.02");
   assert.equal(insights({income:{current:"0",previous:"0",change:"0"},expenses:{change:"0"},profit:{change:"0"},drivers:[]}).current,null);
-  (async()=>{
-    let body;
-    const mock=text=>async(_url,request)=>{
-      body=JSON.parse(request.body);
-      return {ok:true,json:async()=>({content:[{type:"text",text}]})}
-    };
-    assert.equal(await rankFocus(p,"fake",mock("costs")),"costs");
-    assert.deepEqual(JSON.parse(body.messages[0].content),{directions:{income:"up",expenses:"up",profit:"down"},checks:["margin","costs"]});
-    assert(!JSON.stringify(body).includes("CONFIDENTIAL"));
-    assert.equal(await rankFocus(p,"fake",mock("post a journal")) ,null);
-    assert.equal(await rankFocus(p,"fake",mock("income")),null);
-    assert.equal(await rankFocus(p,"fake",async()=>{throw Error("offline")}),null);
-    console.log("Bank review, working paper access, margin math and simulated ranking controls passed.");
-  })().catch(err=>{console.error(err);process.exitCode=1});
+  assert.equal(p.focus,"margin");
+  assert.deepEqual(p.signals,{income:"up",expenses:"up",profit:"down"});
+  assert.deepEqual(p.risks,["margin","costs"]);
+  console.log("Bank review, working paper access and local margin analysis passed.");
 }

@@ -6,6 +6,7 @@ import { ClientRequired } from "@/components/ClientRequired";
 import { Button, Card } from "@/components/Card";
 import { JournalEditor, type Options } from "@/components/JournalEditor";
 import { api, getBusinessId } from "@/lib/api";
+import { Provider, Explain, type ProfileState } from "../intelligence/guide";
 import { propose } from "@/lib/proposal";
 
 const help: Record<string, [string, string, string]> = {
@@ -57,7 +58,7 @@ function Chat({ id }: { id: string }) {
     [opts, setOpts] = useState<Options>(),
     [draft, setDraft] = useState<Draft>(),
     [busy, setBusy] = useState(false),
-    [useModel, setModel] = useState(false),
+    [profile, setProfile] = useState<ProfileState>(),
     [locked, setLocked] = useState(false);
   const live = useRef(false);
   useEffect(() => {
@@ -95,25 +96,10 @@ function Chat({ id }: { id: string }) {
     setErr("");
     setDraft(undefined);
     try {
-      const result = useModel
-        ? await api<{
-            actions: Array<{
-              type: string;
-              amount?: number;
-              requiresAccountantReview?: boolean;
-            }>;
-          }>(
-            "/ai/businesses/" + encodeURIComponent(id) + "/parse-transaction",
-            { method: "POST", body: JSON.stringify({ message }) },
-          )
-        : null;
-      if (result && result.actions.length !== 1)
-        throw Error("Review one transaction at a time.");
       const proposal = propose(
         message,
         opts,
         new Date(Date.now() + 18000000).toISOString().slice(0, 10),
-        result?.actions[0],
       );
       if (live.current && id === getBusinessId()) setDraft(proposal);
     } catch (e) {
@@ -135,13 +121,21 @@ function Chat({ id }: { id: string }) {
               {selectedBusiness?.name} · {source}
             </p>
             <h1 className="text-2xl font-bold">AI Assistant</h1>
-            <button type="button" className="mt-2 text-sm font-semibold text-emerald-800 underline"
-              onClick={() => window.dispatchEvent(new Event("hisabdost-guide"))}>
+            <button
+              type="button"
+              className="mt-2 text-sm font-semibold text-emerald-800 underline"
+              onClick={() => window.dispatchEvent(new Event("hisabdost-guide"))}
+            >
               Ask where to find a page
             </button>
           </div>
-          <Link className="text-sm font-semibold text-emerald-800 underline" href="/intelligence">Financial Intelligence</Link>
-            <Link className="text-sm underline" href="/transactions">
+          <Link
+            className="text-sm font-semibold text-emerald-800 underline"
+            href="/intelligence"
+          >
+            Financial Intelligence
+          </Link>
+          <Link className="text-sm underline" href="/transactions">
             Transaction centre
           </Link>
         </div>
@@ -193,16 +187,10 @@ function Chat({ id }: { id: string }) {
                     <Button disabled={busy || !message.trim()}>
                       {busy ? "Preparing…" : "Preview journal"}
                     </Button>
-                    <label className="text-xs">
-                      <input
-                        type="checkbox"
-                        checked={useModel}
-                        disabled={busy}
-                        onChange={(e) => setModel(e.target.checked)}
-                      />{" "}
-                      Send description to the configured AI provider for an
-                      extra suggestion
-                    </label>
+                    <span className="text-xs text-slate-600">
+                      Your description stays on this device until you submit the
+                      draft for review.
+                    </span>
                   </>
                 ) : (
                   !locked && (
@@ -240,6 +228,42 @@ function Chat({ id }: { id: string }) {
       </Card>
       {opts && draft && (
         <>
+          <Card>
+            <h2 className="font-bold">Before you submit</h2>
+            <p className="my-2 text-sm">
+              {draft.intent === "receive" || draft.intent === "pay"
+                ? "Use a receipt or payment voucher for invoice matching. This journal will leave settlement allocations unchanged."
+                : draft.intent === "sale" || draft.intent === "purchase"
+                  ? "Use a commercial invoice or supplier bill if you need stock, tax or invoice tracking."
+                  : "Check the expense period, funding account and department against your source document."}
+            </p>
+            <p className="text-xs">
+              {draft.lines[0]?.costCentreId
+                ? "Matched the cost centre from your description. Confirm both lines."
+                : "No unique cost centre selected. Choose one on each relevant line."}
+            </p>
+            <Provider id={id} onChange={setProfile} />
+          </Card>
+          <Explain
+            config={profile}
+            key={profile?.mode}
+            subject={
+              ["fuel", "internet"].includes(draft.intent)
+                ? "expenses"
+                : draft.intent === "pay"
+                  ? "payment"
+                  : draft.intent === "receive"
+                    ? "receipt"
+                    : draft.intent
+            }
+            language={
+              /[\u0600-\u06ff]/.test(message)
+                ? "ur"
+                : /aaj|kiraya|bikri|bijli|diya/i.test(message)
+                  ? "roman"
+                  : "en"
+            }
+          />
           {draft.warn.map((w) => (
             <p className="text-sm text-amber-900" key={w}>
               {w}
