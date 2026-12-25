@@ -1,5 +1,7 @@
 # HisabDost AI Financial Intelligence
 
+FI-1 through FI-6 are implemented. External processing is disabled. See the [release guide](financial-intelligence-guide.md) for usage, permissions, limits and test evidence. The original acceptance criteria are retained below.
+
 This roadmap extends Phase II. It leaves the existing 45 requirements, implementation numbers and release history intact. Each release includes authenticated browser tests on dummy books, permission tests, an accounting comparison, CI, protected release and deployment checks.
 
 ## FI-1 to FI-3 · One combined release

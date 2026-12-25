@@ -1,4 +1,5 @@
 import { IntelligenceController, IntelligenceService } from './intelligence';
+import { BankReviewController, BankReviewService } from './bank-review';
 import { ImportController } from './imports';
 import { WorkspaceSearch } from './workspace-search';
 import { ManagementReports, ReportsController } from './management-reports';
@@ -55,6 +56,7 @@ import { ReportApprovalService } from './report-approval.service';
 
   controllers: [
     IntelligenceController,
+    BankReviewController,
     ImportController,
     WorkspaceSearch,
     ReportsController,
@@ -71,6 +73,7 @@ import { ReportApprovalService } from './report-approval.service';
 
   providers: [
     IntelligenceService,
+    BankReviewService,
     ManagementReports,
     CommercialNotesService,
     CommercialOrdersService,

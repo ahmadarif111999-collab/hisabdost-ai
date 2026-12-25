@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams,useSearchParams } from "next/navigation";
 import { useWorkspace } from "@/components/AppShell";
 import { ClientRequired } from "@/components/ClientRequired";
 import { Card, Button } from "@/components/Card";
@@ -12,6 +12,7 @@ const names: Record<string, string> = {
   ledger: "Account ledger",
   centres: "Cost centres",
   statements: "Comparative statements",
+  workpapers: "Monthly working papers",
 };
 type Cell = string | number;
 type Table = {
@@ -91,12 +92,14 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
     month +
     "-" +
     day;
+  const selectedMonth=useSearchParams().get("month")||"";
+  const end=kind==="workpapers"&&/^\d{4}-(0[1-9]|1[0-2])$/.test(selectedMonth)&&selectedMonth<today.slice(0,7)&&selectedMonth>='1901-02'?new Date(Date.UTC(Number(selectedMonth.slice(0,4)),Number(selectedMonth.slice(5)),0)).toISOString().slice(0,10):today;
   const [input, setInput] = useState<Filters>({
       kind,
-      from: start,
-      to: today,
+      from: kind==="workpapers"?end.slice(0,7)+"-01":start,
+      to: end,
       filter: "",
-      basis: "ifrs",
+      basis: kind==="workpapers"?"management":"ifrs",
     }),
     [applied, setApplied] = useState<Filters>(),
     [data, setData] = useState<Result>(),
@@ -259,7 +262,7 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
           }}
         >
           <fieldset className="flex flex-wrap items-end gap-3" disabled={busy}>
-            {!aged && (
+            {!aged && kind!=="workpapers" && (
               <label>
                 From
                 <input
@@ -280,10 +283,10 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
                 type="date"
                 max={today}
                 value={input.to}
-                onChange={(e) => setInput({ ...input, to: e.target.value })}
+                onChange={(e) => setInput({ ...input, to: e.target.value, ...(kind==="workpapers"?{from:e.target.value.slice(0,7)+"-01"}:{}) })}
               />
             </label>
-            {kind === "statements" ? (
+            {kind==="workpapers"? <p className="max-w-xs text-xs text-slate-600">Includes entries from the first of the selected month. A changed report needs a fresh export approval.</p> : kind === "statements" ? (
               <label>
                 Presentation
                 <select

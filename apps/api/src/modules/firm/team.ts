@@ -51,34 +51,34 @@ const roleDefinitions = [
     label: "Firm manager",
     defaults:
       "All clients, accounting, reports, billing and cost centre templates.",
-    extras: [],
+    extras: ["BANK_MATCH"],
   },
   {
     id: "FIRM_ACCOUNTANT",
     label: "Firm accountant",
     defaults: "All clients, accounting, reports and firm billing.",
-    extras: ["TEMPLATES"],
+    extras: ["TEMPLATES", "BANK_MATCH"],
   },
   {
     id: "FIRM_STAFF",
     label: "Firm staff",
     defaults:
       "Firm workspace, all client books and reports. No journal voucher posting.",
-    extras: ["FIRM_BILLING", "TEMPLATES"],
+    extras: ["FIRM_BILLING", "TEMPLATES", "BANK_MATCH"],
   },
   {
     id: "CLIENT_OWNER",
     label: "Client owner",
     defaults:
       "One company, voucher posting, party records and company report policy.",
-    extras: ["ANALYSIS", "ANALYSIS_EXPORT"],
+    extras: ["ANALYSIS", "ANALYSIS_EXPORT", "BANK_MATCH"],
   },
   {
     id: "CLIENT_MANAGER",
     label: "Client manager",
     defaults:
       "One company, voucher posting, party records and company report policy.",
-    extras: ["ANALYSIS", "ANALYSIS_EXPORT"],
+    extras: ["ANALYSIS", "ANALYSIS_EXPORT", "BANK_MATCH"],
   },
   {
     id: "CLIENT_STAFF",

@@ -36,7 +36,9 @@ import { renderFile, Report, Table, Cell, withTotals } from "./report-files";
 import { statementReview } from "./statement-review";
 import { maturitySchedule } from "./maturity";
 
+import {movements,closing,reviewDates} from './intelligence-metrics';
 const types = {
+  workpapers: "Monthly working papers",
   receivables: "Receivable ageing",
   payables: "Payable ageing",
   centres: "Cost centres",
@@ -583,6 +585,26 @@ export class ManagementReports {
     }
     return { options: [] as { id: string; label: string }[], tables };
   }
+  private async papers(tx:Tx,businessId:string,d:Filter){
+    if(d.filter||d.basis==='ifrs'||d.from!==d.to.slice(0,7)+'-01')throw new BadRequestException('Choose a month from its first day.');
+    const dates=reviewDates(d.to.slice(0,7),d.to);
+    const summary=await movements(tx,businessId,dates);
+    const checks=await closing(tx,businessId,dates);
+    const side=async(kind:'customer'|'vendor')=>{
+      const s=await this.parties.snapshot(tx,businessId,kind,date(d.to)),r=s.reconciliation;
+      return [kind==='customer'?'Receivables':'Payables',num(r.glBalance),num(r.partyBalance),num(r.unassignedBalance),num(r.unexplainedDifference),r.unassignedCount,r.issues.length];
+    };
+    const tables:Table[]=[
+      {title:'Profit comparison',columns:['Measure','Prior','Current','Movement'],rows:[
+        ...[summary.income,summary.expenses,summary.profit].map((v,i)=>[['Income','Expenses','Net profit'][i],num(v.previous),num(v.current),num(v.change)])],
+        note:'Prior period '+dates.previousFrom+' to '+dates.previousTo+'. Posted movements exclude system carry-forwards and year-end closing transfers.'},
+      {title:'Profit by account',columns:['Code','Account','Prior','Current','Profit effect'],rows:summary.drivers.map(v=>[v.code,v.name,num(v.previous),num(v.current),num(v.impact)])},
+      {title:'Party control accounts',columns:['Control','Ledger','Assigned','Unassigned','Gap','Unassigned lines','Issues'],rows:[await side('customer'),await side('vendor')],note:'Review any unassigned lines even if the gap is zero.'},
+      {title:'Month-end checklist',columns:['Check','Count'],rows:[['Missing evidence',checks.missing],['Draft journals',checks.drafts],['Manual journals tested',checks.checked],['Possible duplicate groups',checks.duplicates.length]],note:checks.more?'Limited to the latest 300 posted manual journals. Review remaining entries separately.':'Investigate possible duplicates before any correction.'},
+      {title:'Candidate pairs and groups',columns:['Date','Amount','Reference'],rows:checks.duplicates.flatMap(g=>g.references.map(ref=>[g.day,num(g.amount),ref??'Unnumbered']))}
+    ];
+    return {options:[] as {id:string;label:string}[],tables};
+  }
   async view(userId: string, businessId: string, d: Filter) {
     const access = await this.access(userId, businessId);
     if (d.maturity !== undefined &&
@@ -595,7 +617,7 @@ export class ManagementReports {
     if (start > end) throw new BadRequestException("Check the period dates.");
     const { options, tables } = await this.db.$transaction(
       (tx) =>
-        age(d.kind)
+        d.kind==="workpapers" ? this.papers(tx,businessId,d) : age(d.kind)
           ? this.ageing(tx, businessId, d)
           : d.kind === "statements"
             ? this.statements(tx, userId, businessId, d)
@@ -674,6 +696,7 @@ export class ManagementReports {
       to: d.to,
       filter: d.filter || "",
       basis: d.basis || "management",
+      ...(d.kind==="workpapers"?{snapshot:createHash("sha256").update(JSON.stringify(view.report)).digest("hex")} : {}),
       ...(d.maturity ? {maturityHash: createHash("sha256").update(d.maturity).digest("hex")} : {}),
     };
     const hash = createHash("sha256")

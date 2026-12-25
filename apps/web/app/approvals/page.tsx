@@ -180,6 +180,7 @@ export default function ApprovalsPage() {
               Review queue
             </p>
             <h1 className="mt-2 text-2xl font-bold">AI Approvals</h1>
+            <a href="/bank-review" className="text-sm font-semibold text-emerald-800 underline">Review bank adjustments</a>
             <p className="mt-2 max-w-3xl text-sm text-slate-600">
               {mode === 'firm'
                 ? 'Review AI-generated accounting actions across all active firm clients.'
