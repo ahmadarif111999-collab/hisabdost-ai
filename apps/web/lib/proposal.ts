@@ -132,7 +132,9 @@ export function propose(
       "Use the original invoice, bill or review workflow for this request.",
     );
   const intents = [
-    ["electricity",has("bijli","electricity","بجلی")],
+    ["electricity", has("bijli", "electricity", "بجلی")],
+    ["fuel", has("fuel", "petrol", "diesel", "پیٹرول", "پٹرول", "ڈیزل")],
+    ["internet", has("internet", "broadband", "انٹرنیٹ")],
     [
       "rent",
       has("rent", "kiraya", "kiraya diya", "کرایہ", "کرایہ دیا", "kiraya ada"),
@@ -200,6 +202,8 @@ export function propose(
     throw Error("Specify one payment method, such as cash or bank.");
   const tender = methods[0],
     credit = tender === "credit";
+  if (["fuel", "internet"].includes(intent) && credit)
+    throw Error("Use a supplier bill for an unpaid expense.");
   const accounts = chart.accounts.filter(
     (a) => !a.requiresReview || chart.canPostReviewAccounts,
   );
@@ -210,21 +214,48 @@ export function propose(
         ? ["2000", tender]
         : intent === "sale"
           ? [credit ? "1100" : tender, "4000"]
-          : [intent==="electricity"?"5310":intent === "rent" ? "5100" : "1200", credit ? "2000" : tender];
+          : [
+              intent === "electricity"
+                ? "5310"
+                : intent === "rent"
+                  ? "5100"
+                  : "1200",
+              credit ? "2000" : tender,
+            ];
   const lines = [debit, cr].map((code, index) => {
-    const utilities=accounts.filter(a=>a.type==="EXPENSE"&&/electric|bijli|power|بجلی/i.test(a.name));
-    const account = code==="5310" ? (utilities.length===1 ? utilities[0] : undefined) : accounts.find(
-      (a) =>
-        a.code === code &&
-        a.type ===
-          (code === "4000"
-            ? "INCOME"
-            : code === "5100" || code==="5310"
-              ? "EXPENSE"
-              : code === "2000"
-                ? "LIABILITY"
-                : "ASSET"),
+    const utilities = accounts.filter(
+      (a) => a.type === "EXPENSE" && /electric|bijli|power|بجلی/i.test(a.name),
     );
+    const category =
+      intent === "fuel"
+        ? /\bfuel\b|petrol|diesel|پیٹرول|پٹرول|ڈیزل/i
+        : intent === "internet"
+          ? /internet|broadband|انٹرنیٹ/i
+          : null;
+    const possible = category
+      ? accounts.filter((a) => a.type === "EXPENSE" && category.test(a.name))
+      : [];
+    const account =
+      index === 0 && category
+        ? possible.length === 1
+          ? possible[0]
+          : undefined
+        : code === "5310"
+          ? utilities.length === 1
+            ? utilities[0]
+            : undefined
+          : accounts.find(
+              (a) =>
+                a.code === code &&
+                a.type ===
+                  (code === "4000"
+                    ? "INCOME"
+                    : code === "5100" || code === "5310"
+                      ? "EXPENSE"
+                      : code === "2000"
+                        ? "LIABILITY"
+                        : "ASSET"),
+            );
     if (!account)
       warn.push("Choose an authorized account for line " + (index + 1) + ".");
     const kind: "customer" | "vendor" | "" = account?.partyKind || "";
@@ -242,5 +273,12 @@ export function propose(
       credit: index === 1 ? amount : "",
     };
   });
-  return { date, narration: intent==="electricity"?"Electricity bill payment":message.trim(), lines, warn, intent };
+  return {
+    date,
+    narration:
+      intent === "electricity" ? "Electricity bill payment" : message.trim(),
+    lines,
+    warn,
+    intent,
+  };
 }

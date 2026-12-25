@@ -7,7 +7,18 @@ import { ClientRequired } from "@/components/ClientRequired";
 import { api, getBusinessId } from "@/lib/api";
 import { defaultEndDate } from "@/lib/book-date";
 
+import {
+  Provider,
+  Explain,
+  lessonFor,
+  LessonCard,
+  type Lesson,
+  type ProfileState,
+  type Language,
+} from "./guide";
 const questions = {
+  trend: ["Three-month summary", "تین ماہ کا خلاصہ"],
+  liquidity: ["Cash flow projection", "نقدی کا تخمینہ"],
   profit: ["Why did profit change?", "منافع کیوں بدلا؟"],
   income: ["What changed in income?", "آمدنی میں کیا فرق آیا؟"],
   expenses: ["Which expenses changed?", "کون سے اخراجات بدلے؟"],
@@ -46,10 +57,14 @@ type Control = {
   gap: string;
   issues: number;
   overdue: string;
+  outstanding: string;
+  late: { name: string; amount: string }[];
   advances: string;
   configured: boolean;
 };
 type Closing = {
+  median: string | null;
+  unusual: { day: string; amount: string; reference: string | null }[];
   missing: number;
   drafts: number;
   checked: number;
@@ -84,7 +99,6 @@ function AdviceCard({
   figures,
   t,
   mode,
-  run,
   month,
   id,
   topic,
@@ -93,7 +107,6 @@ function AdviceCard({
   figures: PerformanceData;
   t: T;
   mode: FollowUp;
-  run: (topic: Topic, rank?: boolean) => void;
   month: string;
   id: string;
   topic: Topic;
@@ -191,42 +204,6 @@ function AdviceCard({
           t={t}
         />
       )}
-      {info.available && (
-        <div className="border-t pt-3 text-xs">
-          {info.source === "model" ? (
-            t(
-              "Review priority selected by Claude. Figures are from the ledger.",
-              "ترجیح کلاڈ نے منتخب کی۔ اعداد کھاتے سے ہیں۔",
-            )
-          ) : (
-            <>
-              {info.source === "fallback" && (
-                <p>
-                  {t(
-                    "Local guidance retained. External ranking unavailable.",
-                    "بیرونی سروس دستیاب نہیں۔ مقامی تجزیہ برقرار ہے۔",
-                  )}
-                </p>
-              )}
-              <p>
-                {t(
-                  "Optional paid request. Send trend directions and review categories only. No names, amounts or question text.",
-                  "اختیاری ادائیگی۔ صرف رجحان اور جائزے کی اقسام بھیجیں۔ نام، رقم یا سوال نہیں۔",
-                )}
-              </p>
-              <button
-                className={link + " mt-2"}
-                onClick={() => run(topic, true)}
-              >
-                {t(
-                  "Ask Claude to prioritize this review",
-                  "کلاڈ سے جائزے کی ترجیح پوچھیں",
-                )}
-              </button>
-            </>
-          )}
-        </div>
-      )}
     </article>
   );
 }
@@ -245,6 +222,20 @@ type Review = {
   };
   performance?: PerformanceData;
   controls?: Control[];
+  trend?: {
+    from: string;
+    to: string;
+    income: string;
+    expenses: string;
+    profit: string;
+  }[];
+  liquidity?: {
+    heads: string[];
+    opening: string;
+    net: string;
+    closing: string;
+    scenario: string | null;
+  };
   close?: Closing;
 };
 type T = (en: string, ur: string) => string;
@@ -332,6 +323,10 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
   const [ur, urdu] = useState(false),
     [month, setMonth] = useState(defaultEndDate().slice(0, 7)),
     [question, ask] = useState("");
+  const [profile, setProfile] = useState<ProfileState>(),
+    [lesson, teach] = useState<Lesson>(),
+    [roman, setRoman] = useState(false);
+  const language: Language = ur ? "ur" : roman ? "roman" : "en";
   const [context, remember] = useState<Topic>(),
     [mode, follow] = useState<FollowUp>("overview");
   const [data, setData] = useState<Review>(),
@@ -348,11 +343,64 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
   function reset() {
     inflight.current?.abort();
     setData(undefined);
+    teach(undefined);
     fail("");
     wait(false);
   }
   function askFollowUp() {
     const q = question.toLowerCase().trim();
+    follow("overview");
+    if (/[\u0600-\u06ff]/.test(q)) {
+      urdu(true);
+      setRoman(false);
+    } else if (
+      /\b(kaise|kyun|kyu|kitna|munafa|maal|kharcha|kahan|aamdani|pichlay|munaafa|kiraya|kharchay|kya|batao|hua|hai)\b/.test(
+        q,
+      )
+    ) {
+      urdu(false);
+      setRoman(true);
+    }
+    if (
+      /\b(delete|approve|transfer|export|send|reverse|post|other company|password)\b/.test(
+        q,
+      )
+    )
+      return run();
+    if (/overdue|60 days|working capital|واجب الوصول|گردشی سرمایہ/.test(q))
+      return run("controls");
+    if (
+      /three.month|3.month|quarter|summary|trend|teen mah|تین ماہ|خلاصہ/.test(q)
+    )
+      return run("trend");
+    if (
+      /cash flow|cash forecast|cash projection|liquidity|نقدی|کیش فلو/.test(q)
+    )
+      return run("liquidity");
+    const help = lessonFor(q);
+    if (help) {
+      reset();
+      remember(undefined);
+      teach(help);
+      return;
+    }
+    if (/anomal|unusual|outlier|بے قاعد|غیر معمولی/.test(q))
+      return run("close");
+    if (/munaafa|kamai/.test(q)) return run("profit");
+    if (
+      /^((and )?last month|previous month|pichla mahina|پچھلا مہینہ)[?.؟ ]*$/.test(
+        q,
+      ) &&
+      context &&
+      month > "1901-02"
+    ) {
+      const [y, m] = month.split("-").map(Number);
+      const previous = new Date(Date.UTC(y, m - 2, 1))
+        .toISOString()
+        .slice(0, 7);
+      setMonth(previous);
+      return run(context, previous);
+    }
     if (
       /\b(post|delete|approve|pay|transfer|send|export|bank|gross|tax|cash|forecast|budget)\b|بینک|ٹیکس/.test(
         q,
@@ -378,18 +426,22 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
     follow("overview");
     return run(q ? intent(q) : "profit");
   }
-  async function run(topic?: Topic, requestRanking = false) {
+  async function run(topic?: Topic, period = month) {
     reset();
     if (!topic) {
       fail(
         t(
-          "Choose a question below about profit, income, expenses, reconciliation or closing.",
+          "Try profit, cash flow, a three-month summary, overdue balances, unusual journals or how to record depreciation. Use the month selector for a different period.",
           "منافع، آمدنی، اخراجات، کھاتوں یا ماہانہ جائزے سے متعلق نیچے دیا گیا سوال منتخب کریں۔",
         ),
       );
       return;
     }
-    if (!month || month > defaultEndDate().slice(0, 7) || month < "1901-02") {
+    if (
+      !period ||
+      period > defaultEndDate().slice(0, 7) ||
+      period < "1901-02"
+    ) {
       fail(
         t("Select a month through today.", "موجودہ یا پچھلا مہینہ منتخب کریں۔"),
       );
@@ -402,9 +454,8 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
       const response = await api<Review>(path(id) + "/review", {
         method: "POST",
         body: JSON.stringify({
-          month,
+          month: period,
           topic,
-          ...(requestRanking ? { requestRanking } : {}),
         }),
         signal: controller.signal,
       });
@@ -412,7 +463,7 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
       if (
         response.businessId !== id ||
         response.topic !== topic ||
-        response.dates.from.slice(0, 7) !== month
+        response.dates.from.slice(0, 7) !== period
       )
         throw Error("Confirm the company and period.");
       remember(topic);
@@ -444,6 +495,7 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
           className={field + " font-semibold"}
           onClick={() => {
             urdu(!ur);
+            setRoman(false);
             ask("");
             fail("");
           }}
@@ -452,6 +504,17 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
         </button>
       </header>
       <nav className="flex flex-wrap gap-3 text-sm">
+        <button
+          type="button"
+          aria-pressed={roman}
+          className={link}
+          onClick={() => {
+            urdu(false);
+            setRoman(!roman);
+          }}
+        >
+          {roman ? "English guidance" : "Roman Urdu"}
+        </button>
         <Link
           prefetch={false}
           className={link}
@@ -537,13 +600,38 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
             </button>
           ))}
         </div>
-        <p className="mt-4 text-xs text-slate-500">
-          {t(
-            "Local analysis · Questions stay in your browser. Figures come from the selected company.",
-            "مقامی تجزیہ · سوال آپ کے براؤزر میں رہتا ہے۔ اعداد منتخب کمپنی کے ہیں۔",
-          )}
-        </p>
+        <div className="mt-3 flex flex-wrap gap-3 text-xs">
+          {[
+            "How do I record depreciation?",
+            "Which customers are overdue?",
+            "Invoice register kahan hai?",
+          ].map((text) => (
+            <button
+              className={link}
+              key={text}
+              type="button"
+              onClick={() => {
+                reset();
+                ask(text);
+              }}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+        <Provider id={id} onChange={setProfile} />
       </section>
+      {lesson && (
+        <>
+          <LessonCard topic={lesson} language={language} />
+          <Explain
+            key={[lesson, language, profile?.mode].join()}
+            config={profile}
+            subject={lesson}
+            language={language}
+          />
+        </>
+      )}
       {busy && (
         <p role="status">
           {t("Checking the books…", "کھاتوں کا جائزہ جاری ہے…")}
@@ -571,13 +659,37 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
                 : data.dates.from + " – " + data.dates.to}
             </div>
           </div>
+          <Summary data={data} language={language} />
+          <Explain
+            key={[
+              data.topic,
+              language,
+              profile?.mode,
+              mode,
+              month,
+              question,
+            ].join()}
+            config={profile}
+            subject={
+              mode === "margin" && data.performance
+                ? "margin"
+                : data.topic === "controls" && /overdue|60/.test(question)
+                  ? "overdue"
+                  : data.topic === "controls" && /working/i.test(question)
+                    ? "working"
+                    : data.topic === "close" &&
+                        /anomal|unusual|outlier|audit/.test(question)
+                      ? "audit"
+                      : data.topic
+            }
+            language={language}
+          />
           {data.performance && data.advice && (
             <AdviceCard
               info={data.advice}
               figures={data.performance}
               t={t}
               mode={mode}
-              run={run}
               id={id}
               month={month}
               topic={data.topic}
@@ -984,6 +1096,30 @@ function Controls({ rows, t }: { rows: Control[]; t: T }) {
                 </div>
               ))}
             </dl>
+            <p className="mb-2 font-semibold">
+              {t("Over 60 days past due", "ساٹھ دن سے زیادہ بقایا")}
+            </p>
+            {x.late.length ? (
+              x.late.map((party, i) => (
+                <p
+                  key={i}
+                  className="mb-2 flex flex-wrap justify-between gap-2"
+                >
+                  <span className="break-all">{party.name}</span>
+                  <bdi>{fmt(party.amount)}</bdi>
+                </p>
+              ))
+            ) : (
+              <p className="mb-2">
+                {t("No identified balances", "کوئی بقایا نہیں ملا")}
+              </p>
+            )}
+            <p className="mb-3 text-xs">
+              {t(
+                "Based on recorded due dates or current payment terms. Unknown due dates are excluded.",
+                "مقررہ تاریخ یا موجودہ شرائط کے مطابق۔ نامعلوم تاریخ شامل نہیں۔",
+              )}
+            </p>
             {x.issues > 0 && (
               <p className="mb-3 text-amber-800">
                 {t("Subledger exceptions", "ذیلی کھاتے کے مسائل")} · {x.issues}
@@ -1064,6 +1200,32 @@ function ClosingReview({ data, t }: { data: Closing; t: T }) {
           )}
         </p>
       )}
+      <div className="my-4 rounded-lg bg-slate-50 p-3">
+        <h4 className="font-bold">
+          {t("Unusually large journals", "غیر معمولی بڑی رقوم")} ·{" "}
+          {data.unusual.length}
+        </h4>
+        <p className="my-2">
+          {data.median && Number(data.median) > 0
+            ? t(
+                "At least three times the median debit total of checked journals",
+                "جانچے گئے جرنل کی درمیانی رقم سے کم از کم تین گنا",
+              ) +
+              " · " +
+              fmt(data.median)
+            : t(
+                "Requires five posted manual journals and a positive median.",
+                "کم از کم پانچ پوسٹ کیے گئے جرنل اور مثبت درمیانی رقم درکار ہے۔",
+              )}
+        </p>
+        {data.unusual.map((e, i) => (
+          <div key={i} className="flex flex-wrap gap-3 border-t py-2">
+            <bdi>{e.day}</bdi>
+            <bdi>{fmt(e.amount)}</bdi>
+            {journal(e.reference, t)}
+          </div>
+        ))}
+      </div>
       {data.duplicates.map((g, i) => (
         <div
           key={i}
@@ -1085,4 +1247,188 @@ function ClosingReview({ data, t }: { data: Closing; t: T }) {
       </p>
     </article>
   );
+}
+
+function Summary({ data: d, language }: { data: Review; language: Language }) {
+  const tr = (en: string, ur: string, roman: string) =>
+    language === "roman" ? roman : language === "ur" ? ur : en;
+  const flow = d.liquidity;
+  if (flow)
+    return (
+      <section className={panel}>
+        <h3 className="mb-3 font-semibold">
+          {tr("Cash and bank balances", "نقدی اور بینک", "Cash aur bank")}
+        </h3>
+        {flow.heads.length ? (
+          <>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {[
+                [tr("Opening", "ابتدائی رقم", "Shuru"), flow.opening],
+                [tr("Net movement", "خالص تبدیلی", "Tabdeeli"), flow.net],
+                [tr("Closing", "اختتامی رقم", "Aakhir"), flow.closing],
+                [
+                  tr(
+                    "Next month scenario",
+                    "اگلے ماہ کا تخمینہ",
+                    "Aglay mahine ka andaza",
+                  ),
+                  flow.scenario,
+                ],
+              ].map(([name, val]) => (
+                <div key={name} className="rounded-lg bg-slate-50 p-3">
+                  {name}
+                  <strong dir="ltr" className="mt-1 block break-all text-lg">
+                    {val ? fmt(val) : "—"}
+                  </strong>
+                </div>
+              ))}
+            </div>
+            <p className="my-3">
+              {d.dates.ongoing
+                ? tr(
+                    "Select a completed month to project cash.",
+                    "مکمل مہینہ منتخب کریں۔",
+                    "Pura mahina select karein.",
+                  )
+                : tr(
+                    "Assumes the same net movement next month. Check upcoming collections, payments and one-off items separately.",
+                    "یہ تخمینہ اسی تبدیلی کی بنیاد پر ہے۔ آئندہ ادائیگیاں اور وصولیاں الگ دیکھیں۔",
+                    "Aglay mahine bhi yehi tabdeeli farz ki hai. Receipts aur payments alag check karein.",
+                  )}
+            </p>
+            <p className="text-xs text-slate-600">
+              {tr("Included accounts", "شامل کھاتے", "Shamil khatay")} ·{" "}
+              {flow.heads.join(", ")}
+            </p>
+          </>
+        ) : (
+          tr(
+            "No cash accounts identified.",
+            "نقدی کا کھاتہ نہیں ملا۔",
+            "Cash account nahin mila.",
+          )
+        )}
+      </section>
+    );
+  if (d.trend)
+    return (
+      <article className={panel}>
+        <div className="overflow-auto">
+          <table className="w-full text-start tabular-nums">
+            <thead>
+              <tr>
+                {[
+                  tr("Period", "مدت", "Muddat"),
+                  tr("Income", "آمدنی", "Aamdani"),
+                  tr("Expenses", "اخراجات", "Kharchay"),
+                  tr("Net profit", "منافع", "Munafa"),
+                ].map((x) => (
+                  <th key={x} className="p-2 text-start">
+                    {x}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {d.trend.map((r) => (
+                <tr key={r.from} className="border-t">
+                  <td className="whitespace-nowrap p-2">
+                    <bdi>
+                      {r.from} – {r.to}
+                    </bdi>
+                  </td>
+                  {metrics.map((k) => (
+                    <td key={k} className="p-2">
+                      <bdi>{fmt(r[k])}</bdi>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {d.dates.ongoing && (
+          <p className="mt-2 font-semibold text-amber-900">
+            {tr(
+              "Current month is incomplete. Prior months are complete.",
+              "موجودہ مہینہ ابھی مکمل نہیں ہوا۔",
+              "Abhi mahina mukammal nahin hua.",
+            )}
+          </p>
+        )}
+      </article>
+    );
+  if (d.controls) {
+    const [a, b] = d.controls;
+    return (
+      <article className={panel}>
+        <h3 className="font-semibold">
+          {tr(
+            "Working capital review",
+            "گردشی سرمایہ",
+            "Working capital ka jaiza",
+          )}
+        </h3>
+        <p className="my-2">
+          {tr("Open receivables", "قابل وصول", "Wasool karna hai")} ·{" "}
+          {fmt(a.outstanding)}　
+          {tr("Open payables", "قابل ادائیگی", "Ada karna hai")} ·{" "}
+          {fmt(b.outstanding)}
+        </p>
+        <p>
+          {tr(
+            "Follow up on ageing before scheduling supplier payments. Check advances and unmatched balances separately.",
+            "سپلائرز کو ادائیگی سے پہلے واجبات کی وصولی، پیشگی رقوم اور غیر مختص رقم دیکھیں۔",
+            "Supplier ko payment se pehle overdue recovery, advance aur unmatched balances check karein.",
+          )}
+        </p>
+      </article>
+    );
+  }
+  if (d.performance) {
+    const p = d.performance;
+    const driver = p.drivers.find(
+      (x) =>
+        Number(x.impact) !== 0 && (d.topic === "profit" || x.kind === d.topic),
+    );
+    return (
+      <p className="rounded-xl bg-emerald-950 p-4 text-base leading-7 text-white">
+        {tr("Change in profit", "منافع میں تبدیلی", "Munafay mein tabdeeli")}{" "}
+        <bdi>
+          {sign(p.profit.change)}
+          {fmt(p.profit.change)}
+        </bdi>{" "}
+        · {tr("Income change", "آمدنی میں تبدیلی", "Aamdani mein farq")}{" "}
+        <bdi>
+          {sign(p.income.change)}
+          {fmt(p.income.change)}
+        </bdi>{" "}
+        · {tr("Expense change", "اخراجات میں تبدیلی", "Kharchon mein farq")}{" "}
+        <bdi>
+          {sign(p.expenses.change)}
+          {fmt(p.expenses.change)}
+        </bdi>
+        {driver && (
+          <span className="mt-2 block border-t border-emerald-700 pt-2 text-sm">
+            {tr(
+              "Largest effect on profit",
+              "منافع پر سب سے بڑا اثر",
+              "Munafay par sab se bara asar",
+            )}{" "}
+            · <bdi>{driver.name}</bdi>{" "}
+            <bdi dir="ltr">
+              {sign(driver.impact)}
+              {fmt(driver.impact)}
+            </bdi>
+          </span>
+        )}
+      </p>
+    );
+  }
+  return d.close && language === "roman" ? (
+    <p>
+      Missing documents, drafts aur mumkin duplicate entries ko month-end se
+      pehle check karein.
+    </p>
+  ) : null;
 }

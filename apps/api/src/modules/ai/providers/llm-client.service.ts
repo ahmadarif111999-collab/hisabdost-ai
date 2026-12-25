@@ -42,11 +42,8 @@ export class LlmClientService {
   }
 
   getProvider(): AiProviderName {
-    const configured = (this.config.get<string>('AI_PROVIDER') || '').toLowerCase();
-    if (configured === 'openai' || configured === 'anthropic' || configured === 'gemini' || configured === 'mock') return configured;
-    if (this.config.get<string>('OPENAI_API_KEY')) return 'openai';
-    if (this.config.get<string>('ANTHROPIC_API_KEY')) return 'anthropic';
-    if (this.config.get<string>('GEMINI_API_KEY')) return 'gemini';
+    // Transaction descriptions, OCR, ledger data and reports must stay local.
+    // The separate free guide accepts approved topic codes only.
     return 'mock';
   }
 

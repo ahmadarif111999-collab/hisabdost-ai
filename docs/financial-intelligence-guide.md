@@ -39,9 +39,7 @@ Try “How did margin change?”, “Which expenses changed?”, “Which accoun
 
 ### Optional processor controls
 
-The default configuration uses no external model. Questions stay in the browser. A separately approved partner may eventually ask Claude to prioritize a short list of checks. The request contains only up, down or flat movement directions for income, expenses and profit plus fixed category codes. The system accepts only one of the candidate codes. All figures, recommendations and links are generated locally. Invalid output, outages and quota exhaustion retain local guidance.
-
-Before any external processing, obtain specific authorization for the partner, company, permitted signals, retention, provider terms and spending. Use a dedicated provider key with a provider-side spending limit. The server requires production, demo mode off, FI_PROCESSING set to directions-v1, a matching FI_APPROVED_BUSINESS and FI_APPROVED_PARTNER, FI_ANTHROPIC_KEY and FI_MONTHLY_REQUESTS from 1 to 100. It reserves a request against the company quota before calling the provider. The partner must opt in for each ranking. Do not put secrets in source control or the workbook. The integration uses claude-haiku-4-5-20251001 and a 16-token response limit. Verify model support and rates before activation. Tests used simulated responses only.
+The [AI-1 through AI-6 release](free-ai.md) replaces the earlier optional ranking experiment. Firm partners choose built-in guidance, Cloudflare Free or local Ollama per company. Questions and accounting data stay out of model requests. Only standard educational instructions can be sent.
 
 ## Test evidence
 
