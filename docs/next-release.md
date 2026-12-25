@@ -30,6 +30,12 @@ The original 45 Phase II requirements and 18 batches retain their identifiers. T
 - **Closing stock.** In Accounting periods, enter the counted value for 1200 and its supporting basis. Check the proposed difference against 5050 or 5020 before posting. Gross profit uses net sales heads 4000, 4100 and 4900 and cost codes 5000–5050 in steps of ten. Map custom accounts appropriately before relying on this subtotal.
 - **Tax.** Confirm the relevant jurisdiction, date and rate with the accountant. Rates are entered manually on discounted lines. Withholding vouchers show the gross settled amount, tax and net bank or cash movement. The control summary includes settlements. It is not a filing calculation.
 
+## Client access follow-up
+
+Client users see only assigned companies. Opening a firm-only page or a saved import link sends them back to their dashboard. Import access requires a firm accountant, manager or partner.
+
+A firm partner can open Users & access → Client company → Edit access to give a clerk sales, purchase, expense, journal and treasury posting rights. Customer and vendor maintenance are separate choices. Save the change and have the clerk sign in again. A client owner, manager or authorized firm user can match receipts and payments to open invoices. The posting permissions alone do not include matching.
+
 ## Evidence and boundaries
 
 The release suites use isolated companies and authenticated Chrome sessions. They cover representative roles and workflows. They do not exhaust every role and action combination. The live check signs into all five demo accounts, verifies their dashboards, reload and sign-out, tests all 20 cross-company denials and checks 10 firm and team denials. No live client entries, tax rates, passwords or partner memberships were changed for testing.
