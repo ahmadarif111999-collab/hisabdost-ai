@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { assignedGrant } from '../../common/auth/action-access';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BusinessesService } from '../businesses/businesses.service';
@@ -31,6 +32,18 @@ const clientRoles = ['CLIENT_OWNER','CLIENT_MANAGER'];
 const firmRoles = ['OWNER','ADMIN','ACCOUNTANT','FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','FIRM_ACCOUNTANT','SUPER_ADMIN'] as const;
 function canManageOpening(access: Awaited<ReturnType<BusinessesService['getUserAccessForBusiness']>>) {
   return Boolean(access.firmMembership && firmRoles.some(r => r === access.firmMembership!.role));
+}
+type ClientAccess = { role: string; extraAccess: string[] } | null;
+function mayMatch(member: ClientAccess) {
+  return assignedGrant(member, 'MATCH_INVOICES') &&
+    !member?.extraAccess.some(k => k === 'LIMIT_ALLOCATE' || k === 'LIMIT_SUBLEDGER');
+}
+function matchSide(kind: PartyKind, sourceType: string) {
+  if (kind === 'customer') {
+    return sourceType === 'invoice' ? 'invoice' : sourceType === 'customer_payment' ? 'payment' : null;
+  }
+  return sourceType === 'purchase' || sourceType === 'expense' ? 'invoice'
+    : sourceType === 'supplier_payment' ? 'payment' : null;
 }
 function canManage(access: Awaited<ReturnType<BusinessesService['getUserAccessForBusiness']>>) {
   return canManageOpening(access) || Boolean(access.clientMembership && clientRoles.includes(access.clientMembership.role));
@@ -167,21 +180,27 @@ export class PartySubledgersService {
     if(asOf>dateOnly(pakistanToday()))throw new BadRequestException('The statement date cannot be in the future.');
     return this.prisma.$transaction(async tx=>{
       const s=await this.snapshot(tx,businessId,kind,asOf);
-      const base={businessId,kind,asOf:asOf.toISOString().slice(0,10),canManage:canManage(access),canManageOpening:canManageOpening(access),currency:access.business.baseCurrency,reconciliation:s.reconciliation,totals:s.totals};
+      const manage = canManage(access);
+      const limits = (access.firmMembership || access.clientMembership)?.extraAccess || [];
+      const canAllocate = (manage || mayMatch(access.clientMembership)) && !limits.includes('LIMIT_ALLOCATE');
+      const canReverse = manage && !limits.includes('LIMIT_REVERSE');
+      const base={businessId,kind,asOf:asOf.toISOString().slice(0,10),canManage:manage,canAllocate,canReverse,canManageOpening:canManageOpening(access),currency:access.business.baseCurrency,reconciliation:s.reconciliation,totals:s.totals};
       if(!partyId) return {...base,parties:s.rows,unassigned:s.unassigned};
       const party=s.rows.find(p=>p.id===partyId);if(!party)throw new NotFoundException('Party not found in this company.');
       let running=zero();
-      const items=(s.byParty.get(partyId)||[]).map(i=>{running=running.plus(i.value);const debit=kind==='customer'?i.value:i.value.negated();return {...i,value:i.value.toFixed(),remaining:i.remaining.toFixed(),debit:debit.gt(0)?debit.toFixed():'0',credit:debit.lt(0)?debit.abs().toFixed():'0',runningBalance:running.toFixed()};});
+      const items=(s.byParty.get(partyId)||[]).map(i=>{running=running.plus(i.value);const debit=kind==='customer'?i.value:i.value.negated();return {...i,matchSide:matchSide(kind,i.sourceType),value:i.value.toFixed(),remaining:i.remaining.toFixed(),debit:debit.gt(0)?debit.toFixed():'0',credit:debit.lt(0)?debit.abs().toFixed():'0',runningBalance:running.toFixed()};});
       return {...base,party,items,allocations:s.history.filter(h=>h.partyId===partyId),openingCandidates:s.unassigned.filter(r=>r.canAssign)};
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,maxWait:5000,timeout:20000});
   }
 
   async change(userId:string,businessId:string,rawKind:string,partyId:string,body:unknown) {
     const kind=partyKind(rawKind),access=await this.businesses.getUserAccessForBusiness(userId,businessId);
-    if(!canManage(access))throw new ForbiddenException('Authorized accounting access is required.');
     if(!body||typeof body!=='object'||Array.isArray(body))throw new BadRequestException('Invalid subledger request.');
     const b=body as Record<string,unknown>, action=b.action;
     if(action!=='allocate'&&action!=='reverse'&&action!=='assignOpening'&&action!=='removeOpening')throw new BadRequestException('Invalid subledger action.');
+    if (!canManage(access) && !(action === 'allocate' && mayMatch(access.clientMembership))) {
+      throw new ForbiddenException('Authorized accounting access is required.');
+    }
     const allowedKeys=action==='allocate'?['openLineId','creditLineId','amount']:action==='reverse'?['allocationId','reason']:action==='assignOpening'?['lineId','amount','dueDate']:['lineId','reason'];
     if(Object.keys(b).some(k=>!['action','operationId',...allowedKeys].includes(k)))throw new BadRequestException('Unsupported subledger field.');
     const operationId=textId(b.operationId); if(operationId.length<16)throw new BadRequestException('Invalid operation ID.');
@@ -201,8 +220,17 @@ export class PartySubledgersService {
       const business=await tx.business.findFirst({where:{id:businessId,status:'active'},select:{organizationId:true}});
       if(!business)throw new ForbiddenException('Business is not accessible.');
       const firm=access.firmMembership&&await tx.organizationMember.findFirst({where:{userId,organizationId:business.organizationId,status:'active',role:{in:[...firmRoles]}}});
-      const client=await tx.businessMember.findFirst({where:{userId,businessId,status:'active',role:{in:clientRoles}}});
-      if((opening&&!firm)||(!firm&&!client))throw new ForbiddenException('Accounting access is required.');
+      const client = await tx.businessMember.findFirst({
+        where: { userId, businessId, status: 'active' },
+        select: { role: true, extraAccess: true },
+      });
+      const limited = !firm && !(client && clientRoles.includes(client.role));
+      const limits = (firm || client)?.extraAccess || [];
+      if ((opening && !firm) || (limited && !(action === 'allocate' && mayMatch(client))) ||
+          limits.includes('LIMIT_SUBLEDGER') ||
+          limits.includes(action === 'allocate' ? 'LIMIT_ALLOCATE' : action === 'reverse' ? 'LIMIT_REVERSE' : 'LIMIT_OPEN')) {
+        throw new ForbiddenException('Accounting access is required.');
+      }
       const current=await openPeriod(tx,businessId,opening?period.startDate:today);
       if(current.id!==period.id)throw new ConflictException('Accounting period changed. Refresh and review.');
       const s=await this.snapshot(tx,businessId,kind,today);
@@ -214,6 +242,9 @@ export class PartySubledgersService {
         const openLineId=textId(b.openLineId),creditLineId=textId(b.creditLineId),v=amount(b.amount);
         const open=s.itemMap.get(s.key(partyId,openLineId)),credit=s.itemMap.get(s.key(partyId,creditLineId));
         if(!open||!credit||openLineId===creditLineId||!open.value.gt(0)||!credit.value.lt(0))throw new BadRequestException('Select an outstanding item and offsetting credit for the same party.');
+        if (limited && (matchSide(kind,open.sourceType) !== 'invoice' || matchSide(kind,credit.sourceType) !== 'payment')) {
+          throw new ForbiddenException('Choose an invoice and a payment or receipt for this party.');
+        }
         // Do not allocate against future-dated or historical over-allocated items.
         if(open.remaining.lt(v)||credit.remaining.lt(v))throw new ConflictException('Amount exceeds the outstanding item or available credit. Refresh balances.');
         const row=await tx.partySettlement.create({data:{...partyWhere,openLineId,creditLineId,amount:v,effectiveDate:today,createdById:userId}});

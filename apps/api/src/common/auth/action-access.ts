@@ -270,6 +270,7 @@ export const grants: Record<string, string> = {
   CPV: "Post cash payments",
   CRV: "Post cash receipts",
   CV: "Post contra vouchers",
+  MATCH_INVOICES: "Match payments and receipts to invoices",
 };
 export const restrictions = controls;
 export function limitsFor(role: string) {
@@ -329,7 +330,8 @@ export function enforceAction(handler: string, req: any, rights: string[]) {
       add("EXPENSE");
     } else add(body.action === "submit" ? "ORDERS" : "AUTHORIZE_ORDER");
   }
-  if (handler === "PartySubledgers.change")
+  if (handler === "PartySubledgers.change") {
+    add("SUBLEDGER");
     add(
       body.action === "reverse"
         ? "REVERSE"
@@ -337,6 +339,7 @@ export function enforceAction(handler: string, req: any, rights: string[]) {
           ? "ALLOCATE"
           : "OPEN",
     );
+  }
   if (handler === "Import.run") {
     if (["preview", "submit"].includes(body.action)) {
       add("FILE_" + body.kind);

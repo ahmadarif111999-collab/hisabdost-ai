@@ -133,7 +133,7 @@ export async function verifyIndividualAccess(prisma: PrismaService) {
   for(const id of ['CLIENT_ASSIGNED','CLIENT_REVIEWER']){
     assert(!choices(id).some(key=>key==='FIRM_BILLING'||key==='TEMPLATES'||key.startsWith('LIMIT_FILE_')));
   }
-  for(const grant of ['SALE','BUY','EXPENSE','JV','BPV','BRV','CPV','CRV','CV']){
+  for(const grant of ['SALE','BUY','EXPENSE','JV','BPV','BRV','CPV','CRV','CV','MATCH_INVOICES']){
     assert(choices('CLIENT_ASSIGNED').includes(grant));
     assert(choices('CLIENT_STAFF').includes(grant));
     assert(!choices('CLIENT_REVIEWER').includes(grant));

@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
+import { assertCompanyReportView, isCompanyReport } from "./report-access";
 import { enforceAction } from "./action-access";
 import { JwtService } from "@nestjs/jwt";
 
@@ -54,7 +55,7 @@ export class JwtAuthGuard implements CanActivate {
             status: "active",
             organization: { type: "ACCOUNTANT_FIRM" },
           },
-          select: { extraAccess: true, role: true },
+          select: { extraAccess: true, role: true, organizationId: true },
         },
         ...(typeof b === "string"
           ? {
@@ -106,6 +107,24 @@ export class JwtAuthGuard implements CanActivate {
         );
       if (m.role !== "FIRM_PARTNER")
         enforceAction(handler, request, m.extraAccess || []);
+    }
+    // Resolve the policy against the requested company, even for an already
+    // approved export. A firm membership elsewhere cannot override this policy.
+    if (isCompanyReport(handler) && typeof b === "string" && user.businessMemberships?.length) {
+      const company = await this.prisma.business.findFirst({
+        where: { id: b, status: "active" },
+        select: {
+          organizationId: true,
+          reportPermission: { select: {
+            allowClientOwnerViewReports: true, allowClientManagerViewReports: true,
+            allowClientStaffViewReports: true,
+          } },
+        },
+      });
+      if (!company) throw new ForbiddenException("Business not accessible");
+      if (!user.memberships.some(m => m.organizationId === company.organizationId)) {
+        assertCompanyReportView(user.businessMemberships[0].role, company.reportPermission);
+      }
     }
     return true;
   }

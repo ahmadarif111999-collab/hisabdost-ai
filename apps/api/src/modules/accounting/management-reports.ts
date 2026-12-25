@@ -28,6 +28,7 @@ import {
   pakistanToday,
   ageBucket,
 } from "./party-subledgers.service";
+import { assertCompanyReportView } from "../../common/auth/report-access";
 import { FinancialStatementsService } from "./financial-statements.service";
 import { ReportApprovalService } from "./report-approval.service";
 import { renderFile, Report, Table, Cell, withTotals } from "./report-files";
@@ -113,6 +114,10 @@ export class ManagementReports {
           : role === "CLIENT_STAFF"
             ? permission?.allowClientStaffViewReports
             : false;
+    // A saved denial for a company role takes precedence over analysis grants.
+    if (!a.firmMembership && permission && role && ["CLIENT_OWNER","CLIENT_MANAGER","CLIENT_STAFF","CLIENT_ASSIGNED"].includes(role)) {
+      assertCompanyReportView(role === "CLIENT_ASSIGNED" ? "CLIENT_STAFF" : role, permission);
+    }
     const extras = a.clientMembership?.extraAccess || [];
     if (!a.firmMembership && !view && !extras.includes('ANALYSIS') && !extras.includes('ANALYSIS_EXPORT'))
       throw new ForbiddenException("The firm has not granted report access.");

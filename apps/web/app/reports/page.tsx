@@ -539,6 +539,7 @@ export default function ReportsPage() {
 
     setError('');
 
+    setPreview(null);
     setPreviewing(
       true,
     );
