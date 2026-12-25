@@ -4,13 +4,19 @@
 
 The original 45 Phase II requirements and 18 batches retain their identifiers. This is the follow-up plan. The testing report contained 41 findings. Only outstanding work appears below. Numbers in parentheses identify the original PDF items, including the unfinished parts of mixed findings.
 
+## Release record
+
+- PR #40 enabled five isolated client accounts. PR #41 added client designations, optional customer, vendor and centre rights, and local guided navigation.
+- PR #42 added company profiles, suggested centre hierarchies, chart choices, opening splits, phone and amount controls, reminder planning, local accounting dates and keyboard improvements. Authenticated Chrome confirmed the five isolated live accounts and their denials after release.
+- PR #43 covers CSV and XLSX, trial comparison, openings and six voucher types, plus independent review for assisted journals. Test cases include formula refusal, rollback after a bad second voucher, self-approval denial, retry and ledger counts. Each submission holds at most 30 vouchers and 300 rows. Dates are text in YYYY-MM-DD format. Only an empty ledger can receive an opening file.
+
 ## Delivery order
 
 | Order | Work | Acceptance |
 | --- | --- | --- |
 | First | Shared client testing • delivered in PR #40 | Five isolated logins on the regular website. Each sees one company. All 20 other-company reads and 10 firm and team reads were denied. |
-| Next | Access rights • underway (F4) | Partners select a designation, see included rights, add individual permissions and review effective access. Server checks every action and company. |
-| Then | Guided search • first version in review | Type “Where is the invoice register?” or “invouce reguster” in the top bar. Open the existing invoices page with the right company. A guide query never posts. |
+| Next | Access rights • first release shipped (F4) | Partners select a designation, see included rights, add individual permissions and review effective access. Server checks every action and company. |
+| Then | Guided search • first version shipped | Type “Where is the invoice register?” or “invouce reguster” in the top bar. Open the existing invoices page with the right company. A guide query never posts. |
 | Then | File imports and accounting checks (A5) | Preview CSV and XLSX openings, Excel trial balances and grouped vouchers. Confirm once, reconcile and retain a traceable import history. |
 | Then | Client setup and cost centres (F5–F8) | Describe a business and review suggested centres. Only approved rows become part of the new company. |
 | Alongside those releases | Outstanding accounting and usability findings listed below | Reproduce in synthetic books, verify fixes in Chrome and preserve historical entries. Ship urgent accounting corrections as soon as verified. |

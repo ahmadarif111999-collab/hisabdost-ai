@@ -1,3 +1,6 @@
+import {BadRequestException,ConflictException} from '@nestjs/common';
+import {createHash} from 'node:crypto';
+import {CreateJournalEntryDto} from '../accounting/dto/accounting.dto';
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { formatISO } from 'date-fns';
 import { AccountingService } from '../accounting/accounting.service';
@@ -113,6 +116,43 @@ export class AiService {
     return { actionId: action.id, suggestion, safetyNote: 'AI has prepared a chart-of-accounts suggestion only. Approve before creating the head.' };
   }
 
+  async submitJournal(userId:string,businessId:string,dto:CreateJournalEntryDto){
+    if(!dto.operationId||!dto.date||!/^\w[\w-]{15,99}$/.test(dto.operationId))throw new BadRequestException('A date and operation ID are required.');
+    const id=createHash('sha256').update(JSON.stringify([businessId,userId,dto.operationId])).digest('hex');
+    const fingerprint=createHash('sha256').update(JSON.stringify(dto)).digest('hex');
+    const access=await this.businesses.getUserAccessForBusiness(userId,businessId);
+    if(!(await this.accounting.journalPermission(userId,businessId)).canPost)throw new ForbiddenException();
+    const lines=await Promise.all(dto.lines.map(async l=>{
+      const a=access.business.accounts.find(a=>a.id===l.accountId);
+      if(!a||l.partyType&&!l.partyId)throw new BadRequestException('Review the active accounts and parties.');
+      const party=l.partyId?(l.partyType==='customer'?await this.prisma.customer.findFirst({where:{businessId,id:l.partyId,isActive:true}}):l.partyType==='vendor'?await this.prisma.vendor.findFirst({where:{businessId,id:l.partyId,isActive:true}}):null):null;
+      const centre=l.costCentreId?await this.prisma.costCentre.findFirst({where:{id:l.costCentreId,businessId,isActive:true}}):null;
+      if(l.partyId&&!party||l.costCentreId&&!centre)throw new BadRequestException('Review the active party and cost centre.');
+      return [a.code,a.name,party?.name,centre?.name,l.description,l.debit?'Dr '+l.debit:'Cr '+l.credit].filter(Boolean).join(' · ');
+    }));
+    const summary=[dto.date,dto.narration,...lines].join('\n');
+    const action=await this.prisma.aiActionQueue.upsert({where:{id},update:{},create:{id,businessId,userId,actionType:'REVIEW_JOURNAL',requiresAccountantReview:true,proposedPayloadJson:JSON.parse(JSON.stringify({summary,dto,fingerprint}))}});
+    if((action.proposedPayloadJson as any).fingerprint!==fingerprint)throw new ConflictException('Request already submitted with different lines.');
+    return {message:'Submitted for independent review. No journal posted.',id};
+  }
+
+  async decideJournal(userId:string,businessId:string,id:string,approve:boolean){
+    const {firmMembership:m}=await this.businesses.getUserAccessForBusiness(userId,businessId);
+    if(!m||!['FIRM_PARTNER','FIRM_MANAGER','FIRM_ACCOUNTANT'].includes(m.role))throw new ForbiddenException('Ask an independent firm accountant to review.');
+    return this.prisma.$transaction(async tx=>{
+      const action=await tx.aiActionQueue.findFirst({where:{businessId,id,actionType:'REVIEW_JOURNAL'}});
+      if(!action||!action.userId||action.userId===userId)throw new ForbiddenException('A different accountant must review this proposal.');
+      const changed=await tx.aiActionQueue.updateMany({where:{id,businessId,status:'pending'},data:{status:approve?'approved':'rejected'}});
+      if(!changed.count)throw new ConflictException('Already reviewed.');
+      const dto=(action.proposedPayloadJson as unknown as {dto:CreateJournalEntryDto}).dto;
+      const result=approve?await this.accounting.createJournalEntry(userId,businessId,{...dto,operationId:'ai_'+id},tx):null;
+      const proof={reviewer:userId,submittedBy:action.userId,journal:result?.entry.entryNo||null};
+      await tx.aiActionQueue.update({where:{id},data:{resultJson:proof}});
+      await tx.auditLog.create({data:{organizationId:m.organizationId,businessId,userId,action:approve?'AI_JOURNAL_APPROVED':'AI_JOURNAL_REJECTED',entityType:'AiActionQueue',entityId:id,afterJson:proof}});
+      return proof;
+    },{timeout:20000});
+  }
+
   async actions(userId: string, businessId: string) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
     return this.prisma.aiActionQueue.findMany({ where: { businessId }, orderBy: { createdAt: 'desc' }, take: 100 });
@@ -122,6 +162,7 @@ export class AiService {
     await this.businesses.getAccessibleBusiness(userId, businessId);
     const action = await this.prisma.aiActionQueue.findFirst({ where: { id: actionId, businessId } });
     if (!action) throw new Error('AI action not found');
+    if(action.actionType==='REVIEW_JOURNAL') return this.decideJournal(userId,businessId,actionId,true);
     if (action.status !== 'pending') return action;
 
     if (action.actionType === 'CREATE_ACCOUNT_HEAD') {

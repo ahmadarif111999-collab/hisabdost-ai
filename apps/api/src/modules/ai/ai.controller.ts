@@ -1,3 +1,4 @@
+import {CreateJournalEntryDto} from '../accounting/dto/accounting.dto';
 import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser, RequestUser } from '../../common/auth/current-user.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
@@ -20,6 +21,10 @@ export class AiController {
     return this.ai.suggestAccountHead(user.sub, businessId, dto.prompt);
   }
 
+  @Post('journal-review')
+  review(@CurrentUser() user:RequestUser,@Param('businessId') id:string,@Body() dto:CreateJournalEntryDto){return this.ai.submitJournal(user.sub,id,dto)}
+  @Post('actions/:actionId/reject')
+  reject(@CurrentUser() user:RequestUser,@Param('businessId') id:string,@Param('actionId') action:string){return this.ai.decideJournal(user.sub,id,action,false)}
   @Get('actions')
   actions(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string) {
     return this.ai.actions(user.sub, businessId);

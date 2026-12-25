@@ -147,7 +147,7 @@ export default function ApprovalsPage() {
     window.history.replaceState(window.history.state, '', url.pathname + url.search);
   }
 
-  async function approve(action: ActionRow) {
+  async function approve(action: ActionRow, decision='approve') {
     if (busyId || String(action.status).toLowerCase() !== 'pending') {
       return;
     }
@@ -157,10 +157,10 @@ export default function ApprovalsPage() {
     setError('');
 
     try {
-      await api(`/ai/businesses/${action.businessId}/actions/${action.id}/approve`, {
+      await api(`/ai/businesses/${action.businessId}/actions/${action.id}/${decision}`, {
         method: 'POST',
       });
-      setMessage('AI action approved and processed.');
+      setMessage(decision==='reject'?'Proposal rejected.':'AI action approved and processed.');
       await load();
     } catch (approveError) {
       setError(
@@ -278,21 +278,21 @@ export default function ApprovalsPage() {
                         Proposed accounting action
                       </p>
                       <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">
-                        {payloadSummary(action.proposedPayloadJson)}
+                        {action.actionType==='REVIEW_JOURNAL'?String((action.proposedPayloadJson as {summary:string}).summary):payloadSummary(action.proposedPayloadJson)}
                       </p>
                     </div>
                   </div>
 
                   <div className="w-full lg:w-64">
                     {String(action.status).toLowerCase() === 'pending' ? (
-                      <button
+                      <><button
                         type="button"
                         onClick={() => void approve(action)}
                         disabled={Boolean(busyId)}
                         className="w-full rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {busyId === action.id ? 'Approving...' : 'Approve action'}
-                      </button>
+                      </button>{action.actionType==='REVIEW_JOURNAL'&&<button disabled={!!busyId} onClick={()=>void approve(action,'reject')} className="mt-2 w-full rounded border p-2 text-red-800">Reject proposal</button>}</>
                     ) : (
                       <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-sm font-semibold text-slate-600">
                         This action is {String(action.status).toLowerCase()}.

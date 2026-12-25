@@ -572,7 +572,7 @@ export class AccountingService {
   }
 
   // Same control-account hierarchy convention as the existing party subledger.
-  private journalControlKind(accounts: Array<{id:string;code:string;type:string;parentAccountId:string|null}>, id: string,
+  journalControlKind(accounts: Array<{id:string;code:string;type:string;parentAccountId:string|null}>, id: string,
     byId = new Map(accounts.map(a => [a.id, a]))) {
     const initial = byId.get(id);
     const seen = new Set<string>();
@@ -615,7 +615,7 @@ export class AccountingService {
       accounts: invoice ? choices.filter(a => a.type === 'INCOME' || a.partyKind === 'customer') : choices};
   }
 
-  async createTreasuryVoucher(userId: string, businessId: string, dto: TreasuryVoucherDto) {
+  async createTreasuryVoucher(userId: string, businessId: string, dto: TreasuryVoucherDto, batch?:Prisma.TransactionClient) {
     const access = await this.businesses.getUserAccessForBusiness(userId,businessId);
     const permission = this.journalAccess(access);
     if (!permission.canPost) throw new ForbiddenException('Authorized accounting access is required to post treasury vouchers.');
@@ -630,7 +630,7 @@ export class AccountingService {
     const transfer = dto.voucherType==='CV';
     const receipt = dto.voucherType==='BRV'||dto.voucherType==='CRV';
     return executePosting(this.prisma,businessId,userId,'treasury_voucher',dto,
-      ()=>this.periods.ensurePostingAllowed(userId,businessId,entryDate),async(tx,period)=>{
+      ()=>batch?this.batchPeriod(batch,businessId,entryDate):this.periods.ensurePostingAllowed(userId,businessId,entryDate),async(tx,period)=>{
         await lockDimensions(tx,businessId);
         const accounts=await tx.account.findMany({where:{businessId},select:{id:true,code:true,type:true,parentAccountId:true,isActive:true,requiresReview:true}});
         const treasury=accounts.find(a=>a.id===dto.treasuryAccountId),counter=accounts.find(a=>a.id===dto.counterAccountId);
@@ -664,10 +664,16 @@ export class AccountingService {
         const paymentNo=payment?await newPostingReference(tx,this.references,businessId,receipt?'receipt':'payment',payment.id,entryDate):null;
         await this.log(userId,businessId,'TREASURY_VOUCHER_POSTED','JournalEntry',entry.id,{voucherType:dto.voucherType,entryNo,paymentNo,externalReference:dto.externalReference||null,lines},tx);
         return {message:`${dto.voucherType} posted in ${period.label}`,entry:{...entry,entryNo,referenceNo:entryNo,displayNumber:entryNo},payment:payment?{...payment,paymentNo,referenceNo:paymentNo,displayNumber:paymentNo}:null};
-      });
+      },batch);
   }
 
-  async createJournalEntry(userId: string, businessId: string, dto: CreateJournalEntryDto) {
+  private async batchPeriod(tx:Prisma.TransactionClient,businessId:string,date:Date){
+    const period=await tx.accountingPeriod.findFirst({where:{businessId,startDate:{lte:date},endDate:{gte:date},status:{in:['OPEN','REOPENED']}}});
+    if(!period)throw new BadRequestException('Select an open period before reviewing or importing vouchers.');
+    return period;
+  }
+
+  async createJournalEntry(userId: string, businessId: string, dto: CreateJournalEntryDto, batch?:Prisma.TransactionClient) {
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
     const permission = this.journalAccess(access);
     if (!permission.canPost) throw new ForbiddenException('Authorized accounting access is required to post journal vouchers.');
@@ -678,7 +684,7 @@ export class AccountingService {
 
     const entryDate = dto.date ? new Date(dto.date) : new Date();
     return executePosting(this.prisma, businessId, userId, 'journal', dto,
-      () => this.periods.ensurePostingAllowed(userId, businessId, entryDate),
+      () => batch?this.batchPeriod(batch,businessId,entryDate):this.periods.ensurePostingAllowed(userId, businessId, entryDate),
       async (tx, period) => {
 
         const { debitTotal, creditTotal } = journalAmounts(dto.lines);
@@ -748,7 +754,7 @@ export class AccountingService {
           message: `Manual journal posted in ${period.label}`,
           entry: { ...entry, entryNo, displayNumber: entryNo, referenceNo: entryNo },
         };
-      },
+      },batch,
     );
   }
 
