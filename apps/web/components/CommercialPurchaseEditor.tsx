@@ -1,4 +1,5 @@
 'use client';
+import {LineTax,recalc,taxValid} from '@/components/LineTax';
 import { CentreTools } from '@/components/CentreTools';
 import {SaveCommercialOrder} from '@/components/SaveCommercialOrder';
 import Link from 'next/link';
@@ -14,7 +15,7 @@ export type PurchaseKind = 'purchase' | 'expense';
 type Account = { id:string; name:string; code:string; type:string; requiresReview:boolean; isActive:boolean; purchase:boolean; expense:boolean; payable:boolean; paid:boolean };
 type Vendor = { id:string; code?:string|null; name:string; defaultAccountId?:string|null; paymentTermsDays?:number|null };
 type Options = { businessId:string; currency:string; canPost:boolean; firm:boolean; taxRegistered:boolean; accounts:Account[]; vendors:Vendor[]; costCentres:{id:string;code:string;name:string}[]; documents:{id:string;originalFilename:string;createdAt:string}[] };
-type Line = { key:number; description:string; accountId:string; costCentreId:string; quantity:string; unitPrice:string; discount:string; tax:string };
+type Line = { key:number; description:string; accountId:string; costCentreId:string; quantity:string; unitPrice:string; discount:string; tax:string;category?:string;rate?:string};
 type Payload = {kind:PurchaseKind; date:string; dueDate?:string; vendorId?:string; supplierReference?:string; paymentMode:'payable'|'paid'; paymentAccountId:string; taxTreatment:'recoverable'|'nonrecoverable';notes?:string;documentId?:string;items:{description:string;accountId:string;costCentreId?:string;quantity:number;unitPrice:number;discountAmount:number;taxAmount:number}[]};
 type Result = {referenceNo:string;journalReference:string;total:string};
 const blank=(key:number):Line=>({key,description:'',accountId:'',costCentreId:'',quantity:'1',unitPrice:'',discount:'',tax:''});
@@ -62,14 +63,14 @@ function Editor({kind,businessId}:{kind:PurchaseKind;businessId:string}){
   const figures=lines.map(amounts),sum=(field:'gross'|'discount'|'tax'|'net'|'total')=>figures.reduce((v,r)=>v+(r?.[field]??zero),zero);
   const vendorRequired=kind==='purchase'||mode==='payable'||!!reference.trim();
   const complete=!!opts?.canPost&&!!date&&(!due||mode==='payable'&&due>=date)&&(!vendorRequired||opts.vendors.some(v=>v.id===vendor))&&payments.some(a=>a.id===payment)&&figures.every(Boolean)&&sum('total')>zero&&sum('gross')<=BigInt('99999999999999')&&sum('total')<=BigInt('99999999999999')&&lines.every(l=>l.description.trim()&&cost.some(a=>a.id===l.accountId))&&(!sum('tax')||opts.firm&&(taxTreatment!=='recoverable'||opts.taxRegistered));
-  const valid=complete&&(kind!=='purchase'||!!reference.trim());
+  const valid=lines.every(taxValid)&&complete&&(kind!=='purchase'||!!reference.trim());
   function chooseVendor(id:string){setVendor(id);if(mode==='payable'){const v=opts?.vendors.find(x=>x.id===id);setPayment(payments.some(a=>a.id===v?.defaultAccountId)?v!.defaultAccountId!:payments.find(a=>a.code==='2000')?.id||'')}}
   function chooseMode(value:'payable'|'paid'){setMode(value);setDue('');const v=opts?.vendors.find(x=>x.id===vendor);const choices=accounts.filter(a=>a[value]);setPayment(value==='payable'?(choices.some(a=>a.id===v?.defaultAccountId)?v!.defaultAccountId!:choices.find(a=>a.code==='2000')?.id||''):'')}
-  function update(key:number,patch:Partial<Line>){setLines(old=>old.map(l=>l.key===key?{...l,...patch}:l))}
+  function update(key:number,patch:Partial<Line>){setLines(old=>old.map(l=>l.key===key?recalc({...l,...patch},amounts({...l,...patch,tax:'0'})?.net):l))}
   async function submit(e:FormEvent){
     e.preventDefault();if(inFlight.current||postedOnce.current||posted||!opts?.canPost||getBusinessId()!==businessId||(!pending&&!valid))return;
     if(!pending&&!window.confirm(`Post ${kind==='purchase'?'supplier invoice':'expense voucher'} for ${selectedBusiness?.name||'this company'}: ${opts.currency} ${format(sum('total'))}? This creates an accounting journal.`))return;
-    const payload:Payload=pending||{kind,date,dueDate:due||undefined,vendorId:vendor||undefined,supplierReference:reference.trim()||undefined,paymentMode:mode,paymentAccountId:payment,taxTreatment,notes:notes.trim()||undefined,documentId:document||undefined,items:lines.map(l=>({description:l.description.trim(),accountId:l.accountId,costCentreId:l.costCentreId||undefined,quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),discountAmount:Number(l.discount||0),taxAmount:Number(l.tax||0)}))};
+    const payload:Payload=pending||{kind,date,dueDate:due||undefined,vendorId:vendor||undefined,supplierReference:reference.trim()||undefined,paymentMode:mode,paymentAccountId:payment,taxTreatment,notes:notes.trim()||undefined,documentId:document||undefined,items:lines.map(l=>({description:l.description.trim(),accountId:l.accountId,costCentreId:l.costCentreId||undefined,quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),discountAmount:Number(l.discount||0),taxAmount:Number(l.tax||0),taxCategory:l.category||undefined,taxRate:l.category?Number(l.rate||0):undefined}))};
     inFlight.current=true;setBusy(true);setPending(payload);setError('');
     try{const result=await postAccounting<Result>(endpoint,payload);postedOnce.current=true;if(mounted.current){setPosted(result);setPending(null)}}
     catch(e){if(mounted.current)setError((e instanceof Error?e.message:'Posting failed.')+' Review the register before changing details; retry unchanged to reuse the operation ID.')}
@@ -98,7 +99,7 @@ function Editor({kind,businessId}:{kind:PurchaseKind;businessId:string}){
           <td className="min-w-[180px] p-2"><Input required value={l.description} maxLength={500} disabled={locked} onChange={e=>update(l.key,{description:e.target.value})} aria-label={`Description ${i+1}`}/></td>
           <td className="min-w-[210px] p-2"><AccountSelector accounts={cost} value={l.accountId} disabled={locked} emptyLabel="Select debit account" onChange={id=>update(l.key,{accountId:id})}/></td>
           <td className="min-w-[160px] p-2"><Select value={l.costCentreId} disabled={locked} onChange={e=>update(l.key,{costCentreId:e.target.value})}><option value="">Not assigned</option>{costCentresOptions}</Select></td>
-          {(['quantity','unitPrice','discount','tax'] as const).map(k=><td key={k} className="min-w-[105px] p-2"><Input inputMode="decimal" aria-label={`${k} ${i+1}`} value={l[k]} disabled={locked||(k==='tax'&&!opts.firm)} onChange={e=>update(l.key,{[k]:e.target.value})}/></td>)}
+          {(['quantity','unitPrice','discount','tax'] as const).map(k=><td key={k} className="min-w-[105px] p-2">{k==='tax'&&opts.firm&&<LineTax index={i+1} line={l} locked={locked} change={patch=>update(l.key,patch)}/>}<Input inputMode="decimal" aria-label={`${k} ${i+1}`} value={l[k]} disabled={locked||(k==='tax'&&(!opts.firm||!!l.category))} onChange={e=>update(l.key,{[k]:e.target.value})}/></td>)}
           <td className="p-2 tabular-nums">{figures[i]?format(figures[i]!.total):'Invalid'}</td><td className="p-2"><button type="button" disabled={locked||lines.length===1} className="text-red-700 disabled:opacity-40" onClick={()=>setLines(old=>old.filter(x=>x.key!==l.key))}>Remove</button></td>
         </tr>)}</tbody></table></div><CentreTools key={lines[0].key} rows={lines} set={setLines} options={opts.costCentres} locked={locked} allocate={()=>next.current++} defaultId={defaultCentre} chooseDefault={setDefaultCentre} max={100}/>
         <p className="mt-3 text-xs text-slate-500">For purchase orders and drafts, use payable mode and leave the attachment for the posted voucher. The supplier number can be entered at conversion. Amounts entered are before tax. Use explicit discounts and tax amounts; this is not an automated statutory tax calculation.</p>

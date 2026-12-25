@@ -24,7 +24,7 @@ import {
   CreateExpenseDto,
   CreateJournalEntryDto,
   CreatePaymentDto,
-  TreasuryVoucherDto,
+  TreasuryVoucherDto, StockCountDto,
   CreatePurchaseDto,
   CreateSaleDto,
   ExportReportDto,
@@ -182,6 +182,11 @@ export class AccountingController {
       businessId,
       dto,
     );
+  }
+
+  @Post('stock-count')
+  stock(@CurrentUser() user: RequestUser,@Param('businessId') b:string,@Body() dto:StockCountDto){
+    return this.accounting.stockCount(user.sub,b,dto);
   }
 
   @Post('treasury-vouchers')

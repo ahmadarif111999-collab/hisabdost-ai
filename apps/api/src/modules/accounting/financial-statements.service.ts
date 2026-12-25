@@ -161,7 +161,10 @@ export class FinancialStatementsService {
 
     const totalIncome = incomeRows.reduce((sum, row) => sum + row.amount, 0);
     const totalExpenses = expenseRows.reduce((sum, row) => sum + row.amount, 0);
-    const profitBeforeTax = totalIncome - totalExpenses;
+    const result = totalIncome - totalExpenses;
+    const netSales=incomeRows.filter(row=>['4000','4100','4900'].includes(row.code)).reduce((s,r)=>s+r.amount,0);
+    const costOfSales=expenseRows.filter(row=>['5000','5010','5020','5030','5040','5050'].includes(row.code)).reduce((s,r)=>s+r.amount,0);
+    const incomeTax=expenseRows.filter(r=>r.code==='6400').reduce((s,r)=>s+r.amount,0);
 
     return {
       key: 'profit-loss',
@@ -196,14 +199,20 @@ export class FinancialStatementsService {
         },
         {
           title: 'Profit / Loss Summary',
+          note: 'Net sales use 4000, 4100 and 4900. Cost of sales uses 5000 through 5050 in steps of ten. Income tax uses 6400. Other heads are shown separately in income or expenses.',
           columns: [
             { key: 'description', label: 'Description' },
             { key: 'amount', label: 'Amount', align: 'right' },
           ],
           rows: [
-            { description: 'Total revenue', amount: totalIncome },
-            { description: 'Total expenses', amount: totalExpenses },
-            { description: profitBeforeTax >= 0 ? 'Profit for the period' : 'Loss for the period', amount: profitBeforeTax },
+            { description: 'Net sales and services', amount: netSales },
+            { description: 'Cost of sales, including stock adjustments', amount: costOfSales },
+            { description: 'Gross profit / loss', amount: netSales-costOfSales },
+            { description: 'Other income', amount: totalIncome-netSales },
+            { description: 'Other expenses before income tax', amount: totalExpenses-costOfSales-incomeTax },
+            { description: 'Profit / loss before income tax', amount: result+incomeTax },
+            { description: 'Income tax expense', amount: incomeTax },
+            { description: result >= 0 ? 'Profit for the period' : 'Loss for the period', amount: result },
           ],
         },
       ],
@@ -506,6 +515,13 @@ export class FinancialStatementsService {
       }
     }
 
+    const unclosed=(key:'openingBalance'|'closingBalance')=>Math.round(balances.reduce((sum,r)=>sum+(r.type==='INCOME'?r[key]:r.type==='EXPENSE'?-r[key]:0),0)*100)/100;
+    const opening=unclosed('openingBalance'),closing=unclosed('closingBalance');
+    if(opening||closing||filters.includeZeroBalances) rows.push({
+      code:'PL',account:'Unclosed profit / loss',openingBalance:opening,
+      debitMovement:Math.max(0,opening-closing),creditMovement:Math.max(0,closing-opening),
+      closingBalance:closing,side:normalBalanceLabel(AccountType.EQUITY,closing),
+    });
     const profitLossTotals = await this.profitLossTotals(businessId, filters.startDate, filters.endDate);
 
     return {
@@ -544,7 +560,7 @@ export class FinancialStatementsService {
             { description: 'Profit / loss for the period before year-end close', amount: profitLossTotals.netProfit },
           ],
           note:
-            'When year-end close is posted, profit/loss is transferred into owner capital or retained earnings.',
+            'The PL row shows the net change in unclosed results. As the closing journal transfers profit to capital or retained earnings, the unclosed balance falls by the same amount.',
         },
       ],
     };

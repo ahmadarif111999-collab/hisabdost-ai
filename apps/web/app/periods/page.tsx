@@ -1,5 +1,6 @@
 'use client';
 
+import {StockCount} from '@/components/StockCount';
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AppShell, useWorkspace } from '@/components/AppShell';
@@ -340,6 +341,7 @@ export default function PeriodsPage() {
             </p>
           </div>
 
+          {firmAccess && <StockCount/>}
           {firmAccess && <Link href="/opening-balances" className="inline-block rounded-md border bg-white px-4 py-2 text-sm font-medium text-emerald-700">Manage opening balances for this client →</Link>}
 
           {error && (

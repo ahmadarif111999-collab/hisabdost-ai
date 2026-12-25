@@ -2,6 +2,8 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsNumber, IsOptional, IsString, Ma
 import { Type } from 'class-transformer';
 
 export class CreateInvoiceItemDto {
+  @IsOptional() @IsString() taxCategory?:string;
+  @IsOptional() @IsNumber() @Min(0) taxRate?:number;
   @IsString() @MaxLength(500) description!: string;
   @IsNumber() @Min(0.0001) quantity!: number;
   @IsNumber() @Min(0) unitPrice!: number;
