@@ -92,6 +92,7 @@ export default function FinancialStatementsPage() {
     if (!businessId) return;
 
     setError('');
+    setPreview(null);
 
     try {
       const params = new URLSearchParams({

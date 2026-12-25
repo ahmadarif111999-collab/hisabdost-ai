@@ -106,6 +106,11 @@ function Rights({
         <div>
           <h3 className="font-semibold">Additional access</h3>
           {grants.map(check)}
+          {values.includes("MATCH_INVOICES") && (
+            values.some(id => id === "LIMIT_ALLOCATE" || id === "LIMIT_SUBLEDGER")
+              ? <p className="text-amber-800" role="status">Matching is blocked by a restriction on allocations or party subledgers.</p>
+              : <p className="text-slate-600">Matching links existing receipts and payments to invoices in the selected company. Posting, reversals and opening balances require separate authority.</p>
+          )}
         </div>
       )}
       {!!limits.length && (

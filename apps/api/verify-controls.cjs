@@ -60,6 +60,20 @@ denied(
 denied("Ai.approveAction", "DECIDE");
 denied("PartySubledgers.change", "REVERSE", { action: "reverse" });
 denied("Documents.resolveWithoutDocument", "RESOLVE");
+const { isCompanyReport, assertCompanyReportView } = require('./dist/common/auth/report-access');
+const policy = { allowClientOwnerViewReports: true, allowClientManagerViewReports: true, allowClientStaffViewReports: false };
+for (const action of ['AccountingReporting.preview','FinancialStatements.preview','Accounting.trialBalance',
+  'Accounting.previewReport', 'XlsxExport.exportApprovedRequest','AccountingViews.ledger']) {
+  assert(isCompanyReport(action), action);
+}
+assert(!isCompanyReport('PartySubledgers.change'));
+for (const role of ['CLIENT_STAFF','CLIENT_MANAGER','CLIENT_OWNER']) {
+  const key = { CLIENT_STAFF:'allowClientStaffViewReports', CLIENT_OWNER:'allowClientOwnerViewReports', CLIENT_MANAGER:'allowClientManagerViewReports' }[role];
+  assert.throws(() => assertCompanyReportView(role,{...policy,[key]:false}), e => e.getStatus() === 403);
+  assertCompanyReportView(role,{...policy,[key]:true});
+}
+denied('PartySubledgers.change','ALLOCATE',{action:'allocate'});
+denied('PartySubledgers.change','SUBLEDGER',{action:'allocate'});
 const row = {
   quantity: 1,
   unitPrice: 10.1,

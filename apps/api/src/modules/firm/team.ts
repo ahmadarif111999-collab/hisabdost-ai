@@ -89,7 +89,7 @@ const roleDefinitions = [
   },
   {
     id:'CLIENT_ASSIGNED', label:'Assigned staff · company only',
-    defaults:'Company workspace only. Select directories, posting rights and analysis below. No firm access.',
+    defaults:'Company workspace only. Select directories, posting rights, matching and analysis below. No firm access.',
     extras:[...Object.keys(directoryGrants),...Object.keys(grants),'ANALYSIS','ANALYSIS_EXPORT'],
   },{
     id:'CLIENT_REVIEWER',label:'Assigned reviewer · read only',

@@ -1,4 +1,5 @@
 import {bookDate} from '../../common/book-date';
+import {assertCompanyReportView} from '../../common/auth/report-access';
 import {assignedGrant} from '../../common/auth/action-access';
 import { treasuryKind } from '../../common/treasury-account.util';
 import { lockDimensions, validateAccountParent, validateJournalDimensions } from '../../common/accounting-dimensions.util';
@@ -1603,19 +1604,7 @@ export class AccountingService {
       },
     });
 
-    if (!permission) {
-      return access;
-    }
-
-    const allowed =
-      (role === 'CLIENT_OWNER' && permission.allowClientOwnerViewReports) ||
-      (role === 'CLIENT_MANAGER' && permission.allowClientManagerViewReports) ||
-      (role === 'CLIENT_STAFF' && permission.allowClientStaffViewReports);
-
-    if (!allowed) {
-      throw new BadRequestException('You do not have permission to view reports.');
-    }
-
+    assertCompanyReportView(role, permission);
     return access;
   }
 

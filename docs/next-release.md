@@ -34,7 +34,17 @@ The original 45 Phase II requirements and 18 batches retain their identifiers. T
 
 Client users see only assigned companies. Opening a firm-only page or a saved import link sends them back to their dashboard. Import access requires a firm accountant, manager or partner.
 
-A firm partner can open Users & access → Client company → Edit access to give a clerk sales, purchase, expense, journal and treasury posting rights. Customer and vendor maintenance are separate choices. Save the change and have the clerk sign in again. A client owner, manager or authorized firm user can match receipts and payments to open invoices. The posting permissions alone do not include matching.
+A firm partner can open Users & access → Client company → Edit access to give a clerk sales, purchase, expense, journal and treasury posting rights. Customer and vendor maintenance are separate choices. Save the change and have the clerk sign in again. Posting rights alone do not include matching.
+
+## Report visibility and invoice matching
+
+A firm partner can open Users & access → Client company → Edit access → Additional access and select **Match payments and receipts to invoices** for Client staff or Assigned staff. This is optional and off by default. Save and sign in again. Restrictions on allocating balances or viewing party subledgers take precedence.
+
+From Customers or Vendors, open the party’s statement and select Allocations. Select an outstanding invoice or bill, choose the existing receipt or payment, enter the amount and choose Allocate credit. A partial match leaves the remainder available. Matching records an audit event without posting another journal. A clerk with this permission alone cannot reverse a match, adjust an opening balance or post a new voucher. Client managers, owners and authorized firm users retain their existing settlement rights.
+
+The report builder, statement pack, individual reports and downloads check saved company report permissions. A denial applies even to a previously approved export. Companies without a saved policy retain their existing role and action settings. View rights and direct export rights remain separate. Per-user restrictions continue to apply.
+
+The browser regression covers the original T041 and T073 findings, staff and assigned staff matching, denied reversals, report controls, removal of access and settlement balances.
 
 ## Evidence and boundaries
 

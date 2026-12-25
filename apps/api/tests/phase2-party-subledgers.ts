@@ -63,7 +63,26 @@ export async function verifyPartySubledgers(prisma:PrismaService) {
   await assert.rejects(act('customer',customerB.id,{...settle,operationId:randomUUID()}));
   await assert.rejects(act('customer',customer.id,{...settle,openLineId:line(bill,ap.id),operationId:randomUUID()}));
   await assert.rejects(act('customer',customer.id,{...settle,amount:'121',operationId:randomUUID()}),/exceeds/);
-  await Promise.all([act('customer',customer.id,settle),act('customer',customer.id,settle)]);
+  const setMatching = async (extraAccess: string[]) => prisma.businessMember.updateMany({
+    where: { userId: staff.id, businessId: b.id }, data: { extraAccess },
+  });
+  await setMatching(['MATCH_INVOICES']);
+  const matchOnly = await service.read(staff.id,b.id,'customer',customer.id);
+  assert(matchOnly.canAllocate && !matchOnly.canManage && !matchOnly.canManageOpening && !matchOnly.canReverse);
+  for (const openLineId of [openingId, saleId]) {
+    await assert.rejects(act('customer',customer.id,{...settle,amount:'1',openLineId,operationId:randomUUID()},staff.id),/Choose an invoice/);
+  }
+  await assert.rejects(act('customer',customer.id,{action:'assignOpening',lineId:openingId,amount:'1'},staff.id),/accounting access/);
+  await assert.rejects(act('customer',customer.id,{...settle,amount:'121',operationId:randomUUID()},staff.id),/exceeds/);
+  await setMatching(['MATCH_INVOICES','LIMIT_ALLOCATE']);
+  assert.equal((await service.read(staff.id,b.id,'customer')).canAllocate,false);
+  await assert.rejects(act('customer',customer.id,settle,staff.id),/accounting access/);
+  await setMatching(['MATCH_INVOICES']);
+  await Promise.all([act('customer',customer.id,settle,staff.id),act('customer',customer.id,settle,staff.id)]);
+  const match = await prisma.partySettlement.findFirstOrThrow({where:{businessId:b.id,createdById:staff.id}});
+  await assert.rejects(act('customer',customer.id,{action:'reverse',allocationId:match.id,reason:'Denied'},staff.id),/accounting access/);
+  await setMatching([]);
+  await assert.rejects(act('customer',customer.id,{...settle,operationId:randomUUID()},staff.id),/accounting access/);
   assert.equal(await prisma.partySettlement.count({where:{businessId:b.id}}),1);
   const competing=await Promise.allSettled([act('customer',customer.id,{action:'allocate',openLineId:saleId,creditLineId:creditId,amount:'20'}),act('customer',customer.id,{action:'allocate',openLineId:invoiceId,creditLineId:creditId,amount:'20'})]);
   assert.equal(competing.filter(x=>x.status==='fulfilled').length,1);
