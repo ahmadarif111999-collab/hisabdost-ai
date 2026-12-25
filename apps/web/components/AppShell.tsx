@@ -30,8 +30,9 @@ const clientGroups: Group[] = [
   { title: 'Purchasing', items: [item('Vendors', '/vendors'), item('New supplier invoice', '/purchases/new'), item('New expense voucher', '/expenses/new'), item('Purchase register', '/purchases'), item('Expense register', '/expenses')] },
   { title: 'Treasury', items: [item('Cash & bank', '/cash-bank'), item('Treasury vouchers', '/treasury-voucher')] },
   { title: 'Reports', items: [item('Financial statements', '/financial-statements'), item('Comparative statements','/reports/statements'), item('Receivable ageing','/reports/receivables'), item('Payable ageing','/reports/payables'), item('Cost centres','/reports/centres'), item('Ledger and exports','/reports/ledger'), item('Report builder', '/reports'), item('Report requests', '/report-requests'), item('Export history', '/export-history'), item('Compliance', '/compliance')] },
+  { title: 'Review', items: [item('AI approvals', '/approvals')] },
   { title: 'Documents', items: [item('Document vault', '/documents'), item('Missing documents', '/documents?missing=true')] },
-  { title: 'Setup', items: [item('Accounting periods', '/periods'), item('AI approvals', '/approvals'), item('Users & access', '/accountant')] },
+  { title: 'Setup', items: [item('Accounting periods', '/periods'), item('Users & access', '/accountant')] },
 ];
 const firmRoutes = new Set(['/firm', '/firm/billing', '/onboarding', '/account-library', '/cost-centre-library', '/accountant']);
 const WorkspaceContext = createContext<Workspace | null>(null);
@@ -45,6 +46,14 @@ export function useWorkspace() {
 export function AppShell({ children }: { children: ReactNode }) { return <>{children}</>; }
 
 export function ApplicationLayout({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    function preserveAmount(e: WheelEvent) {
+      const input = e.target;
+      if (input instanceof HTMLInputElement && input.type === 'number' && input === document.activeElement) input.blur();
+    }
+    document.addEventListener('wheel', preserveAmount, { capture: true, passive: true });
+    return () => document.removeEventListener('wheel', preserveAmount, true);
+  }, []);
   const pathname = usePathname();
   // Login and the initial redirect must never inherit the authenticated chrome.
   if (pathname === '/' || pathname === '/login' || pathname === '/recover' || pathname === '/join') return <>{children}</>;

@@ -381,7 +381,7 @@ export function JournalEditor({
               </Button>
             </div>
             <div className="mt-3 overflow-x-auto rounded-md border border-slate-200">
-              <table className="w-full min-w-[1170px] text-left text-sm">
+              <table className="hd-journal w-full min-w-[880px] text-left text-sm">
                 <thead className="bg-slate-100 text-xs uppercase text-slate-600">
                   <tr>
                     {[
@@ -602,6 +602,7 @@ export function JournalEditor({
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
+                {error && <p className="w-full text-sm font-medium text-red-800">{error}</p>}
                 {pending && !busy && (
                   <button
                     type="button"

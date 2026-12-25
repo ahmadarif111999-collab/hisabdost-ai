@@ -1,6 +1,6 @@
 import { AccountType, EntityType } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min, MaxLength, Matches, ValidateNested } from 'class-validator';
+import { IsIn, ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min, MaxLength, Matches, ValidateNested } from 'class-validator';
 
 export class OnboardingAccountDto {
   @Matches(/^[A-Za-z0-9._-]{1,20}$/) code!: string;
@@ -20,7 +20,28 @@ export class CostCentreSelectionDto {
   @IsArray() @ArrayMaxSize(100) @IsString({each:true}) codes!: string[];
 }
 
+class ProfileDto {
+  @IsString() @MaxLength(1200) description!: string;
+  @IsString() @MaxLength(320) address!: string;
+  @IsString() @MaxLength(254) email!: string;
+  @IsString() @MaxLength(40) phone!: string;
+  @IsString() @MaxLength(100) provincialId!: string;
+  @IsString() @MaxLength(120) taxOffice!: string;
+  @IsIn(['','Public limited','Single member company','LLP','Nonprofit / trust']) legalForm!: string;
+  @IsIn(['PKR','USD','EUR','GBP','AED','SAR','CNY']) tradeCurrency!: string;
+  @IsString() @MaxLength(25) fxRate!: string;
+  @IsString() @MaxLength(10) fxDate!: string;
+  @IsString() @MaxLength(160) fxBasis!: string;
+}
+class OpeningParty {
+  @IsIn(['1100','2000']) code!: string;
+  @IsString() @MaxLength(200) name!: string;
+  @IsNumber({maxDecimalPlaces:2}) @Min(0.01) @Max(1e12) amount!: number;
+}
 export class ClientSetupDto {
+  @IsOptional() @ValidateNested() @Type(()=>ProfileDto) profile?: ProfileDto;
+  @IsOptional() @IsArray() @ArrayMaxSize(100) centres?: {name:string;code:string;parentCode:string|null}[];
+  @IsOptional() @IsArray() @ArrayMaxSize(150) @ValidateNested({each:true}) @Type(()=>OpeningParty) parties?: OpeningParty[];
   @IsOptional() @ValidateNested() @Type(() => CostCentreSelectionDto) costCentreSelection?: CostCentreSelectionDto;
   @Matches(/^[a-zA-Z0-9_-]{16,100}$/) operationId!: string;
   @IsInt() @Min(1) @Max(12) fiscalYearStartMonth!: number;

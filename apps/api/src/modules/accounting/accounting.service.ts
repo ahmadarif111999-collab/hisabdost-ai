@@ -757,7 +757,7 @@ export class AccountingService {
     const business = access.business;
     // The period engine uses UTC accounting dates. Use the same calendar convention,
     // but do not create, close or repair periods as a side effect of viewing a dashboard.
-    const today = new Date();
+    const today = new Date(Date.now()+18_000_000);
     const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1));
     const fiscalStart = (year: number) => {
       const month = business.fiscalYearStartMonth || 7;
@@ -832,8 +832,9 @@ export class AccountingService {
   async dashboard(userId: string, businessId: string) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 
-    const from = startOfMonth(new Date());
-    const to = endOfMonth(new Date());
+    const now = new Date(Date.now()+18_000_000);
+    const from = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1));
+    const to = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1)-1);
 
     const profitLoss = await this.profitLoss(userId, businessId, from.toISOString(), to.toISOString());
     const purchaseReport = await this.purchaseSummary(
@@ -1371,8 +1372,9 @@ export class AccountingService {
   async monthlyClosingReport(userId: string, businessId: string) {
     await this.businesses.getAccessibleBusiness(userId, businessId);
 
-    const from = startOfMonth(new Date());
-    const to = endOfMonth(new Date());
+    const now = new Date(Date.now()+18_000_000);
+    const from = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1));
+    const to = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1)-1);
 
     const profitLoss = await this.profitLoss(
       userId,

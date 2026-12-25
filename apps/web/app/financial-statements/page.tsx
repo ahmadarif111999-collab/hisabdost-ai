@@ -50,13 +50,13 @@ type ExportResponse = {
 };
 
 function defaultStartDate() {
-  const today = new Date();
-  const year = today.getMonth() + 1 >= 7 ? today.getFullYear() : today.getFullYear() - 1;
+  const today = new Date(Date.now()+18_000_000);
+  const year = today.getUTCMonth() + 1 >= 7 ? today.getUTCFullYear() : today.getUTCFullYear() - 1;
   return `${year}-07-01`;
 }
 
 function defaultEndDate() {
-  return new Date().toISOString().slice(0, 10);
+  return new Date(Date.now()+18_000_000).toISOString().slice(0, 10);
 }
 
 function money(value: number) {

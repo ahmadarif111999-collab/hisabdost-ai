@@ -41,6 +41,9 @@ export class FirmController {
     return this.firm.clients(user.sub);
   }
 
+  @Get('clients/:businessId/profile')
+  profile(@CurrentUser() user: RequestUser,@Param('businessId') id:string){return this.firm.profile(user.sub,id);}
+
   @Get('onboarding-options')
   onboardingOptions(@CurrentUser() user: RequestUser) {
     return this.firm.onboardingOptions(user.sub);

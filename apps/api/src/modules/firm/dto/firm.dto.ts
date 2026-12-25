@@ -1,4 +1,4 @@
-import { IsEmail, IsIn, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsOptional, IsString } from 'class-validator';
 import { CreateBusinessDto } from '../../businesses/dto/create-business.dto';
 
 export class CreateClientBusinessDto extends CreateBusinessDto {
@@ -26,6 +26,7 @@ export class InviteClientUserDto {
 }
 
 export class CreateAccountTemplateDto {
+  @IsOptional() @IsBoolean() isTaxSensitive?: boolean;
   @IsString()
   code!: string;
 

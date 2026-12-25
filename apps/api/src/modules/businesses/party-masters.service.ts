@@ -66,6 +66,10 @@ export class PartyMastersService {
     const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
     if (!canManage(access, kind)) throw new ForbiddenException('You need permission to manage this directory.');
     const data = profile(body);
+    if (data.phone && (!/^\+?[0-9() .-]+$/.test(data.phone) || !/^\d{7,15}$/.test(data.phone.replace(/\D/g,'')))) {
+      const old = id && await (kind==='customer'?this.prisma.customer.findFirst({where:{id,businessId}}):this.prisma.vendor.findFirst({where:{id,businessId}}));
+      if (!old || old.phone !== data.phone) throw new BadRequestException('Phone must contain 7 to 15 digits, with optional + and separators.');
+    }
     const input = body as Record<string, unknown>;
     // PATCH replaces the editable profile, not accounting or identity fields. Reject incomplete updates.
     if (id && ['name','isActive','isSalesTaxRegistered','paymentTermsDays',...textFields].some(key => !Object.prototype.hasOwnProperty.call(input,key))) throw new BadRequestException('Refresh and submit the complete editable profile.');

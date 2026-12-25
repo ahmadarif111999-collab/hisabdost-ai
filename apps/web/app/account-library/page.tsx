@@ -37,28 +37,7 @@ type AccountHeadRequest = {
 
 const ACCOUNT_TYPES = ['ALL', 'ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'];
 
-const TAX_KEYWORDS = [
-  'tax',
-  'sales tax',
-  'input sales tax',
-  'withholding',
-  'advance income',
-  'income tax',
-  'salary payable',
-  'legal',
-  'consultant',
-  'donation',
-];
-
-function isTaxOrReviewHead(account: AccountTemplate) {
-  const text = `${account.code} ${account.name} ${account.description || ''}`.toLowerCase();
-
-  return Boolean(
-    account.isTaxSensitive ||
-      account.requiresReview ||
-      TAX_KEYWORDS.some((keyword) => text.includes(keyword)),
-  );
-}
+function isTaxOrReviewHead(account: AccountTemplate) {return !!(account.requiresReview || account.isTaxSensitive);}
 
 function accountSort(a: AccountTemplate, b: AccountTemplate) {
   return String(a.code).localeCompare(String(b.code), undefined, { numeric: true });
@@ -83,7 +62,7 @@ export default function AccountLibraryPage() {
     code: '',
     name: '',
     type: 'EXPENSE',
-    description: '',
+    description: '', isTaxSensitive: false,
     category: '',
   });
 
@@ -155,7 +134,7 @@ export default function AccountLibraryPage() {
         code: '',
         name: '',
         type: 'EXPENSE',
-        description: '',
+        description: '', isTaxSensitive: false,
         category: '',
       });
 
@@ -405,10 +384,10 @@ export default function AccountLibraryPage() {
             <Card>
               <h2 className="text-xl font-bold text-slate-900">Add firm default head</h2>
               <p className="mt-1 text-sm text-slate-500">
-                This adds a firm-level account template. Tax words automatically mark review heads.
+                This adds a firm-level account template. Choose explicitly whether a reviewer is required.
               </p>
 
-              <form onSubmit={saveTemplate} className="mt-5 space-y-3">
+              <form onSubmit={saveTemplate} className="mt-5 space-y-3"><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.isTaxSensitive} onChange={e=>setForm({...form,isTaxSensitive:e.target.checked})}/>Require review for this template</label>
                 <Input
                   placeholder="Code e.g. 2230"
                   value={form.code}

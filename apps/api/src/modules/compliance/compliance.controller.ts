@@ -9,6 +9,10 @@ import { CreateComplianceEventDto } from './dto/create-compliance-event.dto';
 export class ComplianceController {
   constructor(private readonly compliance: ComplianceService) {}
 
+  @Get('schedule')
+  options(@CurrentUser() u:RequestUser,@Param('businessId') b:string){return this.compliance.choices(u.sub,b)}
+  @Post('schedule')
+  schedule(@CurrentUser() u:RequestUser,@Param('businessId') b:string,@Body() data:unknown){return this.compliance.schedule(u.sub,b,data)}
   @Get('events')
   list(@CurrentUser() user: RequestUser, @Param('businessId') businessId: string) {
     return this.compliance.list(user.sub, businessId);
