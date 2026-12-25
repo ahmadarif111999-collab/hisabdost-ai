@@ -86,6 +86,34 @@ export const DEFAULT_ACCOUNTS: Array<{
 export class BusinessesService {
   constructor(private readonly prisma: PrismaService) {}
 
+  // The shell needs neither client contacts nor other users' memberships.
+  async workspace(userId: string) {
+    const identity = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: {
+        id: true, name: true,
+        memberships: {
+          where: { status: 'active' }, orderBy: { createdAt: 'asc' },
+          select: { role: true, organizationId: true, organization: { select: { name: true, type: true } } },
+        },
+      },
+    });
+    const firm = identity.memberships.find(m =>
+      m.organization.name === PROBIZ_FIRM.name && m.organization.type === PROBIZ_FIRM.type);
+    const list = await this.prisma.business.findMany({
+      where: {
+        status: 'active',
+        OR: [
+          ...(firm ? [{ organizationId: firm.organizationId }] : []),
+          { members: { some: { userId, status: 'active' } } },
+        ],
+      },
+      select: { id: true, name: true, fiscalYearStartMonth: true, fiscalYearStartDay: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return { list, identity };
+  }
+
   async list(userId: string) {
     const firmMembership = await this.getFirmMembership(userId);
 
@@ -374,7 +402,7 @@ export class BusinessesService {
       this.prisma.business.findFirst({
         where: { id: businessId, status: 'active' },
         select: {
-          organizationId: true, baseCurrency: true, isSalesTaxRegistered: true,
+          name: true, organizationId: true, baseCurrency: true, isSalesTaxRegistered: true,
           members: { where: { userId, status: 'active' }, select: { role: true, extraAccess:true } },
         },
       }),

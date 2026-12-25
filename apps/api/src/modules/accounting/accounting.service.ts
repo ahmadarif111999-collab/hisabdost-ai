@@ -806,8 +806,18 @@ export class AccountingService {
   }
 
   async workspaceDashboard(userId: string, businessId: string) {
-    const access = await this.businesses.getUserAccessForBusiness(userId, businessId);
-    const business = access.business;
+    const access = await this.businesses.getVoucherAccess(userId, businessId);
+    const business = await this.prisma.business.findFirstOrThrow({
+      where: { id: businessId, status: 'active', organizationId: access.business.organizationId },
+      select: {
+        name: true, baseCurrency: true, fiscalYearStartMonth: true, fiscalYearStartDay: true,
+        dashboardPreferences: true,
+        accounts: {
+          where: { isActive: true }, orderBy: { code: 'asc' },
+          select: { id: true, code: true, name: true, type: true, parentAccountId: true },
+        },
+      },
+    });
     // The period engine uses UTC accounting dates. Use the same calendar convention,
     // but do not create, close or repair periods as a side effect of viewing a dashboard.
     const today = bookDate();
@@ -853,6 +863,7 @@ export class AccountingService {
       // Same visibility restriction as ReportApprovalService.listRequests.
       this.prisma.reportExportRequest.count({ where: { businessId, status: 'pending', ...(access.firmMembership ? {} : { requestedById: userId }) } }),
     ]);
+    const chart = new Map(business.accounts.map(a => [a.id, a]));
     const totals = new Map(balances.map(row => [row.accountId, row._sum]));
     const accounts = business.accounts.map(a => {
       const sum = totals.get(a.id);
@@ -878,7 +889,7 @@ export class AccountingService {
       businessId, companyName: business.name, currency: business.baseCurrency, canCustomize: Boolean(access.firmMembership), preferences, accounts, series,
       workflow: { invoices: pendingInvoices, approvals: pendingAiActions, reportRequests: pendingReportRequests },
       period: { from: start.toISOString().slice(0, 10), to: new Date(end.getTime() - 1).toISOString().slice(0, 10), calendarWarning: overlap },
-      metrics: { sales: income, purchases: Number(purchases._sum.amount ?? 0), expenses, profit: income - expenses, cashBank: accounts.filter(a=>treasuryKind(business.accounts,a.id)).reduce((sum,a)=>sum+a.balance,0), receivables: balance('1100'), payables: balance('2000'), missingDocuments: missingDocs },
+      metrics: { sales: income, purchases: Number(purchases._sum.amount ?? 0), expenses, profit: income - expenses, cashBank: accounts.filter(a=>treasuryKind(business.accounts,a.id,chart)).reduce((sum,a)=>sum+a.balance,0), receivables: balance('1100'), payables: balance('2000'), missingDocuments: missingDocs },
     };
   }
 

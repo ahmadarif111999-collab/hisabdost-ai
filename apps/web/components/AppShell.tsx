@@ -101,10 +101,10 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
       if (!initial) { const id = getBusinessId(); setPending(Boolean(id && !listRef.current.some(b => b.id === id))); }
       setError('');
       try {
-        const [list, identity] = await Promise.all([
-          api<Business[]>('/businesses'),
-          initial ? api<Session>('/auth/me') : null,
-        ]);
+        // Older API deployments return the plain company array during rollouts.
+        const workspace = await api<{list: Business[]; identity: Session} | Business[]>('/businesses?workspace=1');
+        const list = Array.isArray(workspace) ? workspace : workspace.list;
+        const identity = Array.isArray(workspace) ? await api<Session>('/auth/me') : workspace.identity;
         if (!currentSession() || request !== version.current) return;
         listRef.current = list;
         setBusinesses(list);
@@ -255,7 +255,7 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
                 {g.items.length === 1 ? <Link href={g.items[0].href} className={`block border-b-2 px-3 py-3 text-sm ${active ? 'border-[#087c65] font-semibold text-[#087c65]' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{g.title}</Link> : <>
                   <button type="button" aria-expanded={menu === g.title} onClick={() => setMenu(old => old === g.title ? '' : g.title)} className={`border-b-2 px-3 py-3 text-sm ${active || menu === g.title ? 'border-[#087c65] font-semibold text-[#087c65]' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{g.title} <span aria-hidden="true" className="ml-1 text-[10px]">▾</span></button>
                   {menu === g.title && <div className={`hd-dropdown absolute top-full z-50 min-w-[12rem] rounded-md border border-slate-200 bg-white p-1.5 shadow-lg ${g.title === 'Setup' || g.title === 'Documents' ? 'right-0' : 'left-0'}`}>
-                    {g.items.map(i => <Link key={i.href} href={i.href} onClick={() => setMenu('')} className={`block rounded px-3 py-2 text-sm hover:bg-slate-100 focus:bg-slate-100 ${matches(i.href) ? 'font-medium text-[#087c65]' : 'text-slate-700'}`}>{i.label}</Link>)}
+                    {g.items.map(i => <Link key={i.href} href={i.href} prefetch={i.href.startsWith('/reports/') ? true : undefined} onClick={() => setMenu('')} className={`block rounded px-3 py-2 text-sm hover:bg-slate-100 focus:bg-slate-100 ${matches(i.href) ? 'font-medium text-[#087c65]' : 'text-slate-700'}`}>{i.label}</Link>)}
                   </div>}
                 </>}
               </div>;

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 
+import { CommercialRegisterActions, type RegisterActions } from './CommercialRegisterActions';
 import {
   FormEvent,
   useCallback,
@@ -63,6 +64,7 @@ type RegisterRow = {
 };
 
 type RegisterResponse = {
+  actions?: RegisterActions;
   kind: RegisterKind;
 
   title: string;
@@ -205,6 +207,7 @@ function queryString(
     },
   );
 
+  params.set('actions','1');
   const query =
     params.toString();
 
@@ -321,6 +324,7 @@ export function TransactionRegisterPage({
   ] =
     useState('');
 
+  const [actions, setActions] = useState<RegisterActions | null | undefined>(null);
   const [ready, setReady] = useState(false);
   const requestVersion = useRef(0);
 
@@ -365,9 +369,12 @@ export function TransactionRegisterPage({
             );
 
           if (version !== requestVersion.current || getBusinessId() !== businessId) return;
+          if (response.actions && response.actions.businessId !== businessId) throw new Error('Company changed. Reopen the register.');
+          setActions(response.actions);
           setResult(response);
         } catch (loadError) {
           if (version !== requestVersion.current || getBusinessId() !== businessId) return;
+          setActions(null);
           setResult(null);
 
           setError(
@@ -398,6 +405,7 @@ export function TransactionRegisterPage({
     const onBusinessChanged = () => {
       requestVersion.current++;
       setResult(null);
+      setActions(null);
       setMessage('');
       setError('');
       const url = new URL(window.location.href);
@@ -511,6 +519,7 @@ export function TransactionRegisterPage({
 
   return (
     <AppShell>
+      <CommercialRegisterActions kind={kind} actions={actions} />
       <ClientRequired>
         <div className="mx-auto max-w-[1600px] space-y-6 px-4 py-8">
           <section className="flex flex-col justify-between gap-4 hd-register-heading lg:flex-row lg:items-center">

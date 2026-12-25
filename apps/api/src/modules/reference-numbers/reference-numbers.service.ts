@@ -607,7 +607,8 @@ export class ReferenceNumbersService {
       );
     }
 
-    const allReferences =
+    // A complete lookup needs no allocation or second read.
+    const allReferences = missing.length === 0 ? existing :
       await this.prisma.businessReference.findMany({
         where: {
           businessId,

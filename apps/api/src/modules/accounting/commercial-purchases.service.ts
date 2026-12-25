@@ -1,4 +1,4 @@
-import {assignedGrant} from '../../common/auth/action-access';
+import {commercialPermissions as permissions} from './commercial-permissions';
 import { commercialContact, readCommercialContact } from '../../common/commercial-contact';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -18,13 +18,6 @@ function dateOnly(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0,10) !== value) throw new BadRequestException('Use a valid date in YYYY-MM-DD format.');
   return date;
 }
-const firmRoles = ['OWNER','ADMIN','ACCOUNTANT','FIRM_OWNER','FIRM_PARTNER','FIRM_MANAGER','FIRM_ACCOUNTANT','SUPER_ADMIN'];
-function permissions(access: Pick<Awaited<ReturnType<BusinessesService['getVoucherAccess']>>, 'firmMembership' | 'clientMembership'>,kind?:string) {
-  const firm = !!access.firmMembership && firmRoles.includes(access.firmMembership.role);
-  const codes=kind?[kind==='purchase'?'BUY':'EXPENSE']:['BUY','EXPENSE'];
-  return { firm, canPost: firm || codes.some(k=>assignedGrant(access.clientMembership,k)) || !!access.clientMembership && ['CLIENT_OWNER','CLIENT_MANAGER'].includes(access.clientMembership.role) };
-}
-
 @Injectable()
 export class CommercialPurchasesService {
   constructor(private readonly prisma: PrismaService, private readonly businesses: BusinessesService,
@@ -122,7 +115,7 @@ export class CommercialPurchasesService {
   }
 
   async recent(userId:string,businessId:string,kind:string) {
-    await this.businesses.getAccessibleBusiness(userId,businessId);
+    await this.businesses.getVoucherAccess(userId,businessId);
     if (!['purchase','expense'].includes(kind)) throw new NotFoundException('Voucher register not found.');
     const rows=await this.prisma.expense.findMany({where:{businessId,kind},orderBy:[{expenseDate:'desc'},{createdAt:'desc'},{id:'desc'}],take:20,select:{id:true,expenseDate:true,vendorId:true,amount:true}});
     const vendors=await this.prisma.vendor.findMany({where:{businessId,id:{in:rows.flatMap(r=>r.vendorId?[r.vendorId]:[])}},select:{id:true,name:true}});

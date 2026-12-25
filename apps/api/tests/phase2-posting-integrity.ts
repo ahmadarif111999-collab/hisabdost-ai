@@ -224,10 +224,10 @@ async function main() {
     assert.equal((await rollAccounting.ledger(user.id, roll.id, c.id)).closingBalance, 38000);
     assert.equal(await prisma.journalEntry.count({ where: { businessId: roll.id, id: snapshot.id } }), 1);
     // 05B: atomic onboarding and durable same-attempt retry using the existing firm boundary.
-    const onboardingOrg = await prisma.organization.create({ data: { name: `Onboarding CI ${randomUUID()}`, type: 'ACCOUNTANT_FIRM' } });
+    const onboardingOrg = await prisma.organization.create({ data: { name: 'ProBiz Consultants', type: 'ACCOUNTANT_FIRM' } });
     const member = await prisma.organizationMember.create({ data: { organizationId: onboardingOrg.id, userId: user.id, role: 'FIRM_PARTNER' }, include: { organization: true, user: { select: { id: true, name: true, email: true, phone: true } } } });
     const onboarding = new BusinessesService(prisma);
-    onboarding.ensureFirmUser = async () => member;
+    assert.equal((await onboarding.ensureFirmUser(user.id)).id, member.id);
     await prisma.accountTemplate.create({ data: { organizationId: onboardingOrg.id, code: '8877', name: 'Approved custom template', type: 'ASSET' } });
     const setupOpts = await onboarding.onboardingOptions(user.id);
     assert(setupOpts.accounts.some(a => a.code === '8877'));
@@ -280,7 +280,12 @@ async function main() {
     assert.equal(await prisma.journalEntry.count({ where: { businessId: skipped.id } }), 0);
     assert.equal(await prisma.accountingPeriod.count({ where: { businessId: skipped.id } }), 1);
     // 06: dashboard is read-only, scoped to the client, and consumes persisted preferences.
-    onboarding.getFirmMembershipForBusiness = async (actorId, companyId) => actorId === user.id && companyId === created.id ? member : null;
+    // Use real membership queries for both the full and compact workspace paths.
+    const picker = await onboarding.workspace(user.id);
+    assert(picker.list.some(company => company.id === created.id));
+    assert(!picker.list.some(company => company.id === other.id));
+    assert.equal(picker.identity.id, user.id);
+    assert(picker.list.every(company => !('members' in company) && !('accounts' in company)));
     const dashboardAccounting = new AccountingService(prisma, onboarding, periods, refs);
     const dashboardCash = created.accounts.find(a => a.code === '1000')!;
     const dashboardIncome = created.accounts.find(a => a.code === '4000')!;
@@ -318,6 +323,10 @@ async function main() {
     await prisma.businessMember.create({ data: { businessId: b.id, userId: user.id, role: 'CLIENT_OWNER' } });
     const staff = await prisma.user.create({ data: { name: 'CI client staff', email: `${randomUUID()}@example.invalid`, passwordHash: 'not-a-login' } });
     await prisma.businessMember.create({ data: { businessId: b.id, userId: staff.id, role: 'CLIENT_STAFF' } });
+    const clientPicker = await onboarding.workspace(staff.id);
+    assert.deepEqual(clientPicker.list.map(company => company.id), [b.id]);
+    assert.equal(clientPicker.identity.memberships.length, 0);
+    await assert.rejects(dashboardAccounting.workspaceDashboard(staff.id, created.id));
     // Reopen this isolated fixture only, after all earlier locked-period tests have completed.
     await prisma.accountingPeriod.update({ where: { id: period.id }, data: { status: 'OPEN' } });
     await prisma.account.update({ where: { id: ar.id }, data: { isActive: true } });

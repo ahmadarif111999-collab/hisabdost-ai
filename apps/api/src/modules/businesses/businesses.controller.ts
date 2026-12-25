@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Query, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser, RequestUser } from '../../common/auth/current-user.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
 import { BusinessesService } from './businesses.service';
@@ -10,7 +10,9 @@ export class BusinessesController {
   constructor(private readonly businesses: BusinessesService) {}
 
   @Get()
-  list(@CurrentUser() user: RequestUser) {
+  @Header('Cache-Control', 'private, no-store')
+  list(@CurrentUser() user: RequestUser, @Query('workspace') workspace?: string) {
+    if (workspace === '1') return this.businesses.workspace(user.sub);
     return this.businesses.list(user.sub);
   }
 
