@@ -3,6 +3,8 @@ import { eligiblePartner, partnerDigest } from '../src/modules/auth/partner-reco
 import { partnerMailbox, sendPartnerRecovery } from '../src/modules/auth/partner-mail';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
+import { partnerHome } from '../src/modules/firm/partner-home';
+import { FirmService } from '../src/modules/firm/firm.service';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { issueRecoveryCode, validRecoveryCode } from '../src/modules/auth/recovery';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -40,7 +42,10 @@ export async function verifyIndividualAccess(prisma: PrismaService) {
     organizationId:firm.id, userId:user.id, role:'FIRM_PARTNER', status:'inactive',
   }});
   await assert.rejects(auth.login({email,password:randomUUID()}),/Invalid/);
-  assert.equal((await auth.login({email,password})).firm,null);
+  const inactiveLogin = await auth.login({email,password,includePartnerHome:true});
+  assert.equal(inactiveLogin.firm,null);
+  assert.equal(inactiveLogin.partnerHome,undefined);
+  await assert.rejects(partnerHome(prisma,user.id,user.updatedAt,firm.id),/Sign in again/);
   assert.equal((await auth.me(user.id)).memberships.length,0);
   assert.equal((await businesses.list(user.id)).length,0);
   await assert.rejects(businesses.ensureFirmAdministrator(user.id));
@@ -77,7 +82,22 @@ export async function verifyIndividualAccess(prisma: PrismaService) {
   await assert.rejects(auth.login({email,password:newPassword}),/Invalid/);
   const logins = {userId:user.id,action:'PARTNER_LOGIN'};
   assert.equal(await prisma.auditLog.count({where:logins}),0);
-  const signedIn = await auth.login({email,password:password3});
+  const signedIn = await auth.login({email,password:password3,includePartnerHome:true});
+  const home = signedIn.partnerHome;
+  assert(home && home.firm.id === firm.id);
+  const standard = await new FirmService(prisma,businesses).dashboard(user.id);
+  for (const key of ['clientSlotsUsed','clientSlotLimit','pendingAiActions','pendingAccountHeadRequests',
+    'pendingReportRequests','missingDocuments','clientPendingInvoices','canManageTeam'] as const) {
+    assert.equal(home[key],standard[key]);
+  }
+  assert.deepEqual(home.members.map(m=>m.id).sort(),standard.members.map(m=>m.id).sort());
+  assert.deepEqual(home.clients.map(c=>c.id),standard.clients.map(c=>c.id));
+  assert.equal(home.members.length,1);
+  assert.deepEqual(Object.keys(home.members[0].user).sort(),['email','name']);
+  const revision = (await prisma.user.findUniqueOrThrow({where:{id:user.id}})).updatedAt;
+  await assert.rejects(partnerHome(prisma,user.id,new Date(0),firm.id),/Sign in again/);
+  await assert.rejects(partnerHome(prisma,user.id,revision,randomUUID()),/Sign in again/);
+  assert.equal((await auth.login({email:unicode.user.email,password:utfPassword,includePartnerHome:true})).partnerHome,undefined);
   assert.equal(signedIn.firm?.role,'FIRM_PARTNER');
   assert.deepEqual(signedIn.workspace,await businesses.workspace(user.id));
   assert(!JSON.stringify(signedIn.workspace).includes('passwordHash'));

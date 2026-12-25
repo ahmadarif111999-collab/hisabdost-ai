@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
+import { partnerHome } from '../firm/partner-home';
 import { companyPicker } from '../businesses/company-picker';
 import { PrismaService } from '../../prisma/prisma.service';
 import { matchingIdentities } from './identity';
@@ -52,7 +53,8 @@ export class AuthService {
     return this.authPayload(user.id, passwordHash);
   }
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, onTiming?: (value: string) => void) {
+    const started = performance.now();
     const email = normalizeEmail(dto.email);
     if (process.env.CLIENT_DEMO_ONLY === '1' && !/^client[1-5]@demo\.hisabdost\.invalid$/.test(email)) {
       throw new UnauthorizedException('Invalid email or password');
@@ -63,10 +65,13 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
+    const found = performance.now();
     if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
-    const session = await this.authPayload(user.id, user.passwordHash, true);
+    const verified = performance.now();
+    const session = await this.authPayload(user.id, user.passwordHash, true, dto.includePartnerHome === true);
+    const assembled = performance.now();
     if (session.firm?.role === 'FIRM_PARTNER') {
       // Record credential acceptance separately from recovery or resuming a session.
       // Never include the request, response, email, IP or a bearer credential.
@@ -74,6 +79,10 @@ export class AuthService {
         organizationId: session.firm.id, userId: user.id, action: 'PARTNER_LOGIN',
         entityType: 'User', entityId: user.id,
       }});
+    }
+    if (onTiming) {
+      const ms = (begin: number, end: number) => Math.round(end - begin);
+      onTiming(`lookup;dur=${ms(started,found)}, verify;dur=${ms(found,verified)}, workspace;dur=${ms(verified,assembled)}, audit;dur=${ms(assembled,performance.now())}`);
     }
     return session;
   }
@@ -155,7 +164,7 @@ export class AuthService {
     return safeUser;
   }
 
-  private async authPayload(userId: string, verifiedHash: string, includeWorkspace = false) {
+  private async authPayload(userId: string, verifiedHash: string, includeWorkspace = false, withHome = false) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -207,6 +216,12 @@ export class AuthService {
         membership.organization.type === PROBIZ_FIRM.type,
     );
 
+    const [list, home] = await Promise.all([
+      includeWorkspace ? companyPicker(this.prisma, user.id, firmMembership?.organizationId) : [],
+      includeWorkspace && withHome && firmMembership?.role === 'FIRM_PARTNER'
+        ? partnerHome(this.prisma, user.id, user.updatedAt, firmMembership.organizationId)
+        : undefined,
+    ]);
     const workspace = includeWorkspace ? {
       identity: {
         id: user.id, name: user.name,
@@ -214,11 +229,12 @@ export class AuthService {
           role, organizationId, organization: { name: organization.name, type: organization.type },
         })),
       },
-      list: await companyPicker(this.prisma, user.id, firmMembership?.organizationId),
+      list,
     } : undefined;
 
     return {
       ...(workspace && {workspace}),
+      ...(home && {partnerHome: home}),
       token,
       user: {
         id: user.id,

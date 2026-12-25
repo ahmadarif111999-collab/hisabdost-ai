@@ -1,4 +1,4 @@
-import { MaxLength, IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsBoolean, MaxLength, IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
 
 export class RegisterDto {
   @IsString()
@@ -23,6 +23,10 @@ export class RecoveryRequestDto {
 }
 
 export class LoginDto extends RecoveryRequestDto {
+  @IsOptional()
+  @IsBoolean()
+  includePartnerHome?: boolean;
+
   @IsString()
   password!: string;
 }

@@ -6,7 +6,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getToken, isClientDemo, login, setToken, type SignInWorkspace } from '@/lib/api';
 
+import type { Dashboard as FirmDashboard } from '@/lib/firm-dashboard';
+
 type AuthResponse = {
+  partnerHome?: FirmDashboard;
   token: string;
   workspace?: SignInWorkspace;
   user: {
@@ -57,7 +60,10 @@ function LoginForm() {
       const res = await login<AuthResponse>(email, password);
 
       if (!res?.token || !res.user?.id) throw new Error('Could not verify your session. Please try again.');
-      setToken(res.token, res.workspace?.identity.id === res.user.id ? res.workspace : undefined);
+      const workspace = res.workspace?.identity.id === res.user.id ? res.workspace : undefined;
+      const home = workspace && res.firm?.role === 'FIRM_PARTNER' && res.partnerHome?.firm.id === res.firm.id
+        ? res.partnerHome : undefined;
+      setToken(res.token, workspace, home);
       router.replace(res.firm ? '/firm' : '/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
