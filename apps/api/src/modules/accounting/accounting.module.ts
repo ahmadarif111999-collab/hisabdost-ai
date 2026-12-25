@@ -1,3 +1,4 @@
+import { IntelligenceController, IntelligenceService } from './intelligence';
 import { ImportController } from './imports';
 import { WorkspaceSearch } from './workspace-search';
 import { ManagementReports, ReportsController } from './management-reports';
@@ -53,6 +54,7 @@ import { ReportApprovalService } from './report-approval.service';
   ],
 
   controllers: [
+    IntelligenceController,
     ImportController,
     WorkspaceSearch,
     ReportsController,
@@ -68,6 +70,7 @@ import { ReportApprovalService } from './report-approval.service';
   ],
 
   providers: [
+    IntelligenceService,
     ManagementReports,
     CommercialNotesService,
     CommercialOrdersService,

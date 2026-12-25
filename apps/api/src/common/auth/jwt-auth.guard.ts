@@ -94,6 +94,8 @@ export class JwtAuthGuard implements CanActivate {
           "Accounting.requestReportExport",
           "AccountingReporting.requestExport",
           "Reports.view",
+          "Intelligence.review",
+          "Intelligence.evidence",
           "Reports.request",
           "Reports.download",
           "XlsxExport.exportFinancialStatements",

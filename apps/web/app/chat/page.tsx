@@ -140,7 +140,8 @@ function Chat({ id }: { id: string }) {
               Ask where to find a page
             </button>
           </div>
-          <Link className="text-sm underline" href="/transactions">
+          <Link className="text-sm font-semibold text-emerald-800 underline" href="/intelligence">Financial Intelligence</Link>
+            <Link className="text-sm underline" href="/transactions">
             Transaction centre
           </Link>
         </div>

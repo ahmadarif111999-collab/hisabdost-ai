@@ -88,3 +88,38 @@ assert.throws(() => invoiceAmounts([{ ...row, taxCategory: "Exempt" }]));
 console.log(
   "Action limits, grants, accounting midnight and tax rounding passed",
 );
+
+// Bilingual financial review uses existing permissions and precise, posted figures.
+{
+  const { reviewDates, explainMovements, repeatCandidates } = require("./dist/modules/accounting/intelligence");
+  const { Prisma } = require("@prisma/client");
+  const money = (n) => new Prisma.Decimal(n);
+  for (const key of ["INTELLIGENCE","ANALYSIS","STATEMENTS","COMPARE","general-ledger","profit-loss"]) {
+    denied("Intelligence.review",key,{topic:"income"});
+    denied("Intelligence.evidence",key);
+  }
+  denied("Intelligence.evidence","JOURNALS");
+  for(const key of ["AGED","SUBLEDGER","PURCHASES","INVOICES","general-ledger"]) denied("Intelligence.review",key,{topic:"controls"});
+  for(const key of ["missing-documents","VIEW_DOC","PURCHASES","JOURNALS","general-ledger"]) denied("Intelligence.review",key,{topic:"close"});
+  assert.deepEqual(reviewDates("2026-01","2026-01-12"), {
+    from:"2026-01-01", to:"2026-01-12", previousFrom:"2025-12-01", previousTo:"2025-12-12", ongoing:true
+  });
+  assert.equal(reviewDates("2024-03","2024-03-30").previousTo,"2024-02-29");
+  assert.equal(reviewDates("2024-02","2024-02-29").previousTo,"2024-01-31");
+  for(const m of ["2026-13","2026-1","2026-01-01","2027-01",""]) assert.throws(()=>reviewDates(m,"2026-06-01"));
+  const heads=[{id:"i",code:"4000",name:"Retail",type:"INCOME"},{id:"e",code:"5000",name:"Cost",type:"EXPENSE"}];
+  const line=(accountId,d,c)=>({accountId,_sum:{debit:money(d),credit:money(c)}});
+  const result=explainMovements(heads,[line("i",0,"98.02"),line("e","30.01",0)],[line("i",0,120),line("e",10,0)]);
+  assert.deepEqual(result.profit,{current:"68.01",previous:"110.00",change:"-41.99",percent:"-38.2"});
+  assert.deepEqual(result.drivers.map(d=>d.impact),["-21.98","-20.01"]);
+  const loss=explainMovements(heads,[],[line("e","14.18",0)]);
+  assert.equal(loss.profit.percent,null);
+  assert.equal(loss.drivers[0].impact,"14.18");
+  assert.equal(explainMovements(heads,[],[]).profit.current,"0.00");
+  const entry=(id,swap=false,costCentreId=null)=>{
+    const lines=[{accountId:"i",debit:money(0),credit:money(99),costCentreId},{accountId:"b",debit:money(99),credit:money(0),costCentreId}];
+    return {id,entryDate:new Date("2026-01-01"),lines:swap?lines.reverse():lines};
+  };
+  assert.deepEqual(repeatCandidates([entry("a"),entry("b",true),entry("c",false,"cost")]),[["a","b"]]);
+  console.log("Financial intelligence controls, review dates, exact totals and duplicate checks passed.");
+}

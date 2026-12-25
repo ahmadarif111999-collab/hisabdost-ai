@@ -216,6 +216,7 @@ limit(
   "Open management analysis",
   "Reports.view Reports.download Reports.request",
 );
+limit("Reports", "INTELLIGENCE", "Open Financial Intelligence", "Intelligence.review Intelligence.evidence");
 limit("Reports", "COPY", "Create document copies", "Copies.create");
 limit("Reports", "AGED", "Open receivables and payables analysis");
 limit("Reports", "CENTRE", "Open cost centre analysis");
@@ -297,6 +298,17 @@ export function enforceAction(handler: string, req: any, rights: string[]) {
     params = req.params || {},
     codes = [...(actions.get(handler) || [])];
   const add = (k: string) => codes.push("LIMIT_" + k);
+  if (handler === "Intelligence.review" || handler === "Intelligence.evidence") {
+    add("ANALYSIS");
+    if (handler === "Intelligence.review" && body.topic === "controls") {
+      ["AGED", "SUBLEDGER", "general-ledger", "INVOICES", "PURCHASES"].forEach(add);
+    } else if (handler === "Intelligence.review" && body.topic === "close") {
+      ["JOURNALS", "PURCHASES", "missing-documents", "VIEW_DOC", "general-ledger"].forEach(add);
+    } else {
+      ["profit-loss", "STATEMENTS", "COMPARE", "general-ledger"].forEach(add);
+      if (handler === "Intelligence.evidence") add("JOURNALS");
+    }
+  }
   if (
     handler === "PartyMasters.create" ||
     handler === "PartyMasters.update" ||
