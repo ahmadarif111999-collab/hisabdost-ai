@@ -121,12 +121,9 @@ export class ManagementReports {
     const extras = a.clientMembership?.extraAccess || [];
     if (!a.firmMembership && !view && !extras.includes('ANALYSIS') && !extras.includes('ANALYSIS_EXPORT'))
       throw new ForbiddenException("The firm has not granted report access.");
-    const b = await this.db.business.findFirstOrThrow({
-      where: { id: businessId, status: "active" },
-      select: { name: true, organizationId: true, baseCurrency: true },
-    });
+    const { name, organizationId, baseCurrency } = a.business;
     return {
-      ...b,
+      name, organizationId, baseCurrency,
       firm: !!a.firmMembership,
       direct: this.approvals.canDirectExport(a, permission) || extras.includes('ANALYSIS_EXPORT'),
     };

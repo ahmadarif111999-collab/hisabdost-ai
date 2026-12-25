@@ -119,6 +119,8 @@ async function bootstrap() {
       'Content-Type',
       'Authorization',
     ],
+    // Reuse successful browser preflights, never the authenticated response.
+    maxAge: 600,
     optionsSuccessStatus: 204,
   });
 

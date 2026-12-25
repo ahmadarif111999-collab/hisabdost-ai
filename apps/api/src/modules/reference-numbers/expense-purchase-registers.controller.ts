@@ -18,6 +18,7 @@ import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
 import { ExpensePurchaseRegistersService } from './expense-purchase-registers.service';
 
 type RegisterFilters = {
+  actions?: string;
   startDate?: string;
   endDate?: string;
   vendor?: string;
@@ -53,6 +54,7 @@ export class ExpensePurchaseRegistersController {
       businessId,
       'expense',
       filters,
+      filters.actions === '1',
     );
   }
 
@@ -72,6 +74,7 @@ export class ExpensePurchaseRegistersController {
       businessId,
       'purchase',
       filters,
+      filters.actions === '1',
     );
   }
 

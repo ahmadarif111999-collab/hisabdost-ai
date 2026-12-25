@@ -37,7 +37,7 @@ export class InvoicesService {
     userId: string,
     businessId: string,
   ) {
-    await this.businesses.getAccessibleBusiness(
+    await this.businesses.getVoucherAccess(
       userId,
       businessId,
     );

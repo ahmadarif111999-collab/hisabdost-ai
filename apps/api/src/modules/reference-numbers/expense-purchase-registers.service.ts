@@ -13,6 +13,8 @@ import { BusinessesService } from '../businesses/businesses.service';
 import { ReferenceNumbersService } from './reference-numbers.service';
 import { ReferencePresentationService } from './reference-presentation.service';
 
+import { commercialPermissions } from '../accounting/commercial-permissions';
+
 type RegisterKind = 'expense' | 'purchase';
 
 type RegisterFilters = {
@@ -60,11 +62,10 @@ export class ExpensePurchaseRegistersService {
     businessId: string,
     kind: RegisterKind,
     filters: RegisterFilters,
+    includeActions = false,
   ) {
-    const business = await this.businesses.getAccessibleBusiness(
-      userId,
-      businessId,
-    );
+    const access = await this.businesses.getVoucherAccess(userId, businessId);
+    const business = access.business;
 
     const expenses = await this.prisma.expense.findMany({
       where: {
@@ -84,50 +85,12 @@ export class ExpensePurchaseRegistersService {
           : {}),
       },
       include: {
-        vendor: true,
+        vendor: { select: { name: true, businessId: true } },
       },
       orderBy: [{ expenseDate: 'desc' }, { id: 'desc' }],
     });
 
-    const expenseIds = expenses.map((expense) => expense.id);
-
-    const journalEntries = expenseIds.length
-      ? await this.prisma.journalEntry.findMany({
-          where: {
-            businessId,
-            sourceType: kind,
-            sourceId: {
-              in: expenseIds,
-            },
-          },
-          orderBy: [
-            {
-              entryDate: 'asc',
-            },
-            {
-              createdAt: 'asc',
-            },
-          ],
-        })
-      : [];
-
-    const journalBySourceId = new Map<
-      string,
-      (typeof journalEntries)[number]
-    >();
-
-    for (const entry of journalEntries) {
-      if (
-        entry.sourceId &&
-        !journalBySourceId.has(entry.sourceId)
-      ) {
-        journalBySourceId.set(
-          entry.sourceId,
-          entry,
-        );
-      }
-    }
-
+    const expenseIds = expenses.map(expense => expense.id);
     const accountIds = Array.from(
       new Set(
         expenses
@@ -140,24 +103,6 @@ export class ExpensePurchaseRegistersService {
               Boolean(id),
           ),
       ),
-    );
-
-    const accounts = accountIds.length
-      ? await this.prisma.account.findMany({
-          where: {
-            businessId,
-            id: {
-              in: accountIds,
-            },
-          },
-        })
-      : [];
-
-    const accountById = new Map(
-      accounts.map((account) => [
-        account.id,
-        account,
-      ]),
     );
 
     const explicitDocumentIds = Array.from(
@@ -174,8 +119,41 @@ export class ExpensePurchaseRegistersService {
       ),
     );
 
-    const documents = expenseIds.length
-      ? await this.prisma.document.findMany({
+    const [journalEntries, accounts, documents, recent] = await Promise.all([
+      expenseIds.length
+      ? this.prisma.journalEntry.findMany({
+          where: {
+            businessId,
+            sourceType: kind,
+            sourceId: {
+              in: expenseIds,
+            },
+          },
+          select: { id: true, sourceId: true, entryDate: true, createdById: true, approvedById: true, status: true },
+          orderBy: [
+            {
+              entryDate: 'asc',
+            },
+            {
+              createdAt: 'asc',
+            },
+          ],
+        })
+      : [],
+      accountIds.length
+      ? this.prisma.account.findMany({
+          select: { id: true, code: true, name: true },
+          where: {
+            businessId,
+            id: {
+              in: accountIds,
+            },
+          },
+        })
+      : [],
+      expenseIds.length
+      ? this.prisma.document.findMany({
+          select: { id: true, linkedEntityId: true, createdAt: true, fileType: true },
           where: {
             businessId,
             OR: [
@@ -199,7 +177,38 @@ export class ExpensePurchaseRegistersService {
             createdAt: 'asc',
           },
         })
-      : [];
+      : [],
+      includeActions ? this.prisma.expense.findMany({
+        where: { businessId, kind },
+        orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        take: 20,
+        select: { id: true, expenseDate: true, amount: true, vendor: { select: { name: true, businessId: true } } },
+      }) : [],
+    ]);
+
+    const journalBySourceId = new Map<
+      string,
+      (typeof journalEntries)[number]
+    >();
+
+    for (const entry of journalEntries) {
+      if (
+        entry.sourceId &&
+        !journalBySourceId.has(entry.sourceId)
+      ) {
+        journalBySourceId.set(
+          entry.sourceId,
+          entry,
+        );
+      }
+    }
+
+    const accountById = new Map(
+      accounts.map((account) => [
+        account.id,
+        account,
+      ]),
+    );
 
     const documentById = new Map(
       documents.map((document) => [
@@ -242,8 +251,9 @@ export class ExpensePurchaseRegistersService {
       ),
     );
 
-    const users = userIds.length
-      ? await this.prisma.user.findMany({
+    const [users, entityReferences, journalReferences, documentReferences] = await Promise.all([
+      userIds.length
+      ? this.prisma.user.findMany({
           where: {
             id: {
               in: userIds,
@@ -255,44 +265,12 @@ export class ExpensePurchaseRegistersService {
             email: true,
           },
         })
-      : [];
-
-    const userById = new Map(
-      users.map((user) => [
-        user.id,
-        user,
-      ]),
-    );
-
-    const entityReferences =
-      await this.references.ensureMany(
-        businessId,
-        kind,
-        expenses.map((expense) => ({
-          id: expense.id,
-          date: expense.expenseDate,
-        })),
-      );
-
-    const journalReferences =
-      await this.references.ensureMany(
-        businessId,
-        'journal',
-        journalEntries.map((entry) => ({
-          id: entry.id,
-          date: entry.entryDate,
-        })),
-      );
-
-    const documentReferences =
-      await this.references.ensureMany(
-        businessId,
-        'document',
-        documents.map((document) => ({
-          id: document.id,
-          date: document.createdAt,
-        })),
-      );
+      : [],
+      this.references.ensureMany(businessId, kind, [...expenses, ...recent].map(e => ({ id: e.id, date: e.expenseDate }))),
+      this.references.ensureMany(businessId, 'journal', journalEntries.map(j => ({ id: j.id, date: j.entryDate }))),
+      this.references.ensureMany(businessId, 'document', documents.map(d => ({ id: d.id, date: d.createdAt }))),
+    ]);
+    const userById = new Map(users.map(user => [user.id, user]));
 
     const baseRows: RegisterRow[] =
       expenses.map((expense) => {
@@ -362,8 +340,7 @@ export class ExpensePurchaseRegistersService {
           ),
 
           vendor:
-            expense.vendor?.name ||
-            'Not specified',
+            expense.vendor?.businessId === businessId ? expense.vendor.name : 'Not specified',
 
           account:
             commercialAccountLabel(expense.commercialDetails) || categoryAccount?.name ||
@@ -457,6 +434,18 @@ export class ExpensePurchaseRegistersService {
           : 'Purchase Register',
 
       clientName: business.name,
+      ...(includeActions ? {
+        actions: {
+          businessId,
+          canPost: commercialPermissions(access, kind).canPost,
+          recent: recent.map(row => ({
+            referenceNo: entityReferences[row.id],
+            date: row.expenseDate.toISOString().slice(0,10),
+            vendor: row.vendor?.businessId === businessId ? row.vendor.name : 'Not specified',
+            amount: row.amount.toFixed(2),
+          })),
+        },
+      } : {}),
 
       generatedAt:
         this.pakistanDateTime(

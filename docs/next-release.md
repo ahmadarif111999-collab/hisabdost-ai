@@ -46,6 +46,12 @@ The report builder, statement pack, individual reports and downloads check saved
 
 The browser regression covers the original T041 and T073 findings, staff and assigned staff matching, denied reversals, report controls, removal of access and settlement balances.
 
+## Performance follow-up for batches 6, 12B, 15–16 and 18
+
+The workspace now requests the signed-in identity and authorized company picker together. The dashboard reads only the chart fields it uses. Purchase and expense registers request recent vouchers and posting controls with the register, while retaining the existing separate endpoints for older clients. Complete sets of accounting references need only one lookup. Browser preflight reuse applies to CORS checks only. Reports, access decisions and balances still load from the service.
+
+The comparison uses two synthetic partners and three client users working in parallel on protected deployments. Each round checks the selected company and returned records. A separate read-only check measures public demo navigation. Detailed timings and test limitations belong in the release PR and QA workbook. No database migration is needed.
+
 ## Evidence and boundaries
 
 The release suites use isolated companies and authenticated Chrome sessions. They cover representative roles and workflows. They do not exhaust every role and action combination. The live check signs into all five demo accounts, verifies their dashboards, reload and sign-out, tests all 20 cross-company denials and checks 10 firm and team denials. No live client entries, tax rates, passwords or partner memberships were changed for testing.
