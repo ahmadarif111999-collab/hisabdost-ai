@@ -16,6 +16,7 @@ const groups: Array<[string,string,string[]]> = [
 const definitions = [
   { id:'manufacturing',label:'Manufacturing',groups:[0,1,2,3,4,5] },
   { id:'retail',label:'Retail',groups:[0,1,2,3,5] },
+  { id:'wholesale',label:'Wholesale',groups:[0,2,3,5] },
   { id:'services',label:'Services',groups:[0,1,2,6] },
   { id:'sole-proprietor',label:'Sole proprietor',groups:[0,1,2] },
 ];

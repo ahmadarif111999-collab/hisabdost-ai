@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AccountType, Prisma } from '@prisma/client';
 import { lockDimensions, validateAccountParent } from '../../common/accounting-dimensions.util';
 import { BusinessesService } from '../businesses/businesses.service';
@@ -165,6 +165,13 @@ export class FirmService {
     return this.businesses.createClientBusiness(userId, business, clientOwnerEmail);
   }
 
+  async profile(userId:string,businessId:string){
+    const member=await this.businesses.ensureFirmUser(userId);
+    const business=await this.businesses.getAccessibleBusiness(userId,businessId);
+    if(member.organizationId!==business.organizationId) throw new ForbiddenException();
+    const record=await this.prisma.auditLog.findFirst({where:{businessId,organizationId:member.organizationId,action:'CLIENT_ONBOARDING_COMPLETED'},select:{afterJson:true}});
+    return (record?.afterJson as {profile?:unknown}|null)?.profile||{};
+  }
   async onboardingOptions(userId: string) {
     return this.businesses.onboardingOptions(userId);
   }
@@ -194,7 +201,7 @@ export class FirmService {
         type: dto.type as AccountType,
         description: dto.description,
         category: dto.category,
-        isTaxSensitive: this.isTaxSensitive(dto.name),
+        isTaxSensitive: dto.isTaxSensitive ?? this.isTaxSensitive(dto.name),
         isActive: true,
       },
       create: {
@@ -204,7 +211,7 @@ export class FirmService {
         type: dto.type as AccountType,
         description: dto.description,
         category: dto.category,
-        isTaxSensitive: this.isTaxSensitive(dto.name),
+        isTaxSensitive: dto.isTaxSensitive ?? this.isTaxSensitive(dto.name),
         sortOrder: 999,
       },
     });

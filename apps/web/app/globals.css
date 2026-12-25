@@ -97,3 +97,14 @@ body {
   .hd-page-heading a { flex: 1 1 auto; justify-content: center; }
   .hd-workspace main :is(input,textarea,select) { font-size: 1rem; }
 }
+
+@media (min-width: 980px) and (max-width: 1300px) {
+  .hd-journal {table-layout:fixed}
+  .hd-journal th:first-child {width:4%}
+  .hd-journal th:nth-child(2) {width:21%}
+  .hd-journal th:nth-child(3),.hd-journal th:nth-child(4) {width:15%}
+  .hd-journal th:nth-child(5) {width:12%}
+  .hd-journal th:last-child {width:8%}
+  .hd-journal td,.hd-journal th {min-width:0;padding:5px;overflow-wrap:anywhere}
+  .hd-journal :is(input,select,button,textarea) {min-width:0;max-width:100%;padding-inline:5px;font-size:13px}
+}

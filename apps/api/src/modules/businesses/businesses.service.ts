@@ -1,3 +1,4 @@
+import { extensions, attachOpenings, customCentres, validateProfile } from './setup-extras';
 import { importCentres, parseSelection, templatesFor } from './cost-centre-templates.util';
 import { cleanTaxIdentifier, taxIdentifierErrors } from '@pakbooks/shared/tax-identifiers.cjs';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -146,6 +147,7 @@ export class BusinessesService {
   private async onboardingAccounts(organizationId: string, tx: Prisma.TransactionClient = this.prisma) {
     const templates = await tx.accountTemplate.findMany({ where: { organizationId, isActive: true }, orderBy: { code: 'asc' } });
     const defaults = DEFAULT_ACCOUNTS.map(a => ({ ...a, isSystem: true, isActive: true, requiresReview: a.requiresReview ?? false }));
+    for(const [code,name,type] of extensions) if(!templates.some(x=>x.code===code || x.name.toLowerCase()===name.toLowerCase())) defaults.push({code,name,type,isSystem:true,isActive:true,requiresReview:['2230','2240','2250','2260'].includes(code)});
     const defaultCodes = new Set(defaults.map(a => a.code.toLowerCase()));
     return [...defaults, ...templates.filter(a => !defaultCodes.has(a.code.toLowerCase())).map(a => ({ code: a.code, name: a.name, type: a.type, description: a.description ?? undefined, isSystem: false, isActive: true, requiresReview: a.isTaxSensitive }))];
   }
@@ -215,9 +217,10 @@ export class BusinessesService {
       let earliest = 0, current = 0, month = 7, day = 1;
       let opening: Array<{ code: string; debit: number; credit: number }> = [];
       if (setup) {
+        validateProfile(setup);
         month = setup.fiscalYearStartMonth; day = setup.fiscalYearStartDay;
         if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(day) || day < 1 || day > 31 || new Date(Date.UTC(2025, month - 1, day)).getUTCMonth() !== month - 1) throw new BadRequestException('Choose a fiscal start date valid in every year.');
-        const now = new Date(); current = now.getUTCFullYear();
+        const now = new Date(Date.now()+18_000_000); current = now.getUTCFullYear();
         if (now < new Date(Date.UTC(current, month - 1, day))) current--;
         earliest = setup.earliestFiscalYear;
         if (!Number.isInteger(earliest) || earliest > current || earliest < current - 20) throw new BadRequestException('Select the current fiscal year or up to 20 preceding years.');
@@ -244,6 +247,13 @@ export class BusinessesService {
         }
         if (!Number.isSafeInteger(dr) || !Number.isSafeInteger(cr) || dr !== cr) throw new BadRequestException('Opening balances must balance to the paisa.');
       }
+      if(setup?.parties?.length&&!opening.length)throw new BadRequestException('Opening splits require a balance.');
+      if(setup && (dto.entityType==='PVT_LTD'||setup.profile?.legalForm)){
+        const capital=accounts.find(a=>a.code==='3000');
+        if(capital)capital.name=setup.profile?.legalForm==='Nonprofit / trust'?'Accumulated fund':setup.profile?.legalForm==='LLP'?'Partners capital':'Share capital';
+        const drawings=accounts.find(a=>a.code==='3100');
+        if(drawings)drawings.name=setup.profile?.legalForm==='LLP'?'Partner distributions':'Distributions';
+      }
       const business = await tx.business.create({ data: {
         organizationId: organization.id, name, legalName: dto.legalName || name, businessType: dto.businessType,
         entityType: dto.entityType || 'SOLE_PROPRIETOR', city: dto.city, ntn: cleanTaxIdentifier(dto.ntn), strn: cleanTaxIdentifier(dto.strn),
@@ -255,6 +265,7 @@ export class BusinessesService {
 
       }, include: { accounts: true, complianceEvents: true, organization: true } });
       if (setup) {
+        if(setup.centres?.length)await customCentres(tx,business.id,setup);
         if (setup.costCentreSelection) await importCentres(tx, organization.id, business.id, userId, parseSelection(setup.costCentreSelection));
         const accountMap = new Map(business.accounts.map(a => [a.code, a.id]));
         for (let year = earliest; year <= current; year++) {
@@ -269,12 +280,13 @@ export class BusinessesService {
             const narration = `Manual opening balances entered during client onboarding for ${period.label}.`;
             await tx.openingBalance.createMany({ data: rows.map(r => ({ ...r, businessId: business.id, accountingPeriodId: period.id, narration, createdById: userId })) });
             const entry = await tx.journalEntry.create({ data: { businessId: business.id, accountingPeriodId: period.id, entryDate: startDate, sourceType: 'opening_balance', sourceId: `period:${period.id}`, narration, status: 'POSTED', isSystemGenerated: false, createdById: userId, lines: { create: rows.map(r => ({ ...r, description: 'Manual opening balance' })) } } });
+            if(setup.parties?.length)await attachOpenings(tx,business.id,userId,entry.id,setup);
             await newPostingReference(tx, references, business.id, 'journal', entry.id, startDate);
             await tx.periodCloseLog.create({ data: { businessId: business.id, accountingPeriodId: period.id, performedById: userId, action: 'OPENING_BALANCES_MANUAL_POSTED', reason: 'Initial client onboarding', afterJson: { journalId: entry.id, rows } } });
             await tx.auditLog.create({ data: { organizationId: organization.id, businessId: business.id, userId, action: 'OPENING_BALANCES_MANUAL_POSTED', entityType: 'AccountingPeriod', entityId: period.id, afterJson: { journalId: entry.id, rows } } });
           }
         }
-        await tx.auditLog.create({ data: { organizationId: organization.id, businessId: business.id, userId, action: 'CLIENT_ONBOARDING_COMPLETED', entityType: 'ClientOnboarding', entityId: setup.operationId, afterJson: { fingerprint, earliestFiscalYear: earliest, currentFiscalYear: current, accounts: accounts.map(a => a.code), openingRows: opening.length, dashboardMetrics: setup.dashboardMetrics, dashboardAccountCodes: setup.dashboardAccountCodes } } });
+        await tx.auditLog.create({ data: { organizationId: organization.id, businessId: business.id, userId, action: 'CLIENT_ONBOARDING_COMPLETED', entityType: 'ClientOnboarding', entityId: setup.operationId, afterJson: { fingerprint, profile: setup.profile ? {...setup.profile} : {}, customCentres:setup.centres?.length||0, earliestFiscalYear: earliest, currentFiscalYear: current, accounts: accounts.map(a => a.code), openingRows: opening.length, dashboardMetrics: setup.dashboardMetrics, dashboardAccountCodes: setup.dashboardAccountCodes } } });
       }
       await tx.auditLog.create({ data: { organizationId: organization.id, businessId: business.id, userId, action: 'CLIENT_BUSINESS_CREATED', entityType: 'Business', entityId: business.id, afterJson: { name: business.name, slot: clientCount + 1, limit: organization.clientSlotLimit, firm: organization.name } } });
       return business;

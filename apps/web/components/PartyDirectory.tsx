@@ -58,6 +58,7 @@ function DirectoryWorkspace({ businessId, kind }: { businessId: string; kind: Ki
     event.preventDefault();
     if (!draft || !data?.canManage || inFlight.current) return;
     const { id, ...payload } = draft;
+    if(payload.phone?.trim() && payload.phone!==data.rows.find(r=>r.id===id)?.phone && (!/^\+?[0-9() .-]+$/.test(payload.phone.trim()) || !/^\d{7,15}$/.test(payload.phone.replace(/\D/g,'')))){setError('Phone must contain 7 to 15 digits, with optional + and separators.');return;}
     const taxError = Object.values(taxIdentifierErrors(draft, data.rows.find(row=>row.id===id)))[0];
     if (taxError) { setError(taxError); return; }
     if (!payload.isActive && (!id || data.rows.find(row=>row.id===id)?.isActive) && !window.confirm(`Deactivate this ${kind}? Historical records and settlement remain available.`)) return;

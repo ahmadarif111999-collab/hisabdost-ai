@@ -50,8 +50,8 @@ function formatDate(value: string) {
 
 export default function JournalsPage() {
   const [rows, setRows] = useState<JournalEntry[]>([]);
-  const [from, setFrom] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
-  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState(() => new Date(Date.now()+18_000_000).toISOString().slice(0,7)+'-01');
+  const [to, setTo] = useState(() => new Date(Date.now()+18_000_000).toISOString().slice(0, 10));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 

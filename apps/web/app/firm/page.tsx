@@ -1,5 +1,6 @@
 'use client';
 
+import {SavedProfile} from '@/components/SetupReview';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -242,7 +243,7 @@ export default function FirmPage() {
                       {visibleClients.map((client) => (
                         <tr key={client.id} className="bg-white">
                           <td className="px-4 py-3">
-                            <p className="font-semibold text-slate-900">{client.name}</p>
+                            <p className="font-semibold text-slate-900">{client.name}</p><SavedProfile id={client.id}/>
                             <p className="text-xs text-slate-500">
                               {client.city || 'City not set'}
                             </p>
