@@ -65,7 +65,7 @@ function LedgerWorkspace() {
   const ledgerVersion = useRef(0);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountId, setAccountId] = useState('');
-  const [from, setFrom] = useState(() => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString().slice(0, 10));
+  const [from, setFrom] = useState(() => new Date(Date.now()+18_000_000).toISOString().slice(0,7)+'-01');
   const [to, setTo] = useState(() => new Date(Date.now()+18_000_000).toISOString().slice(0, 10));
   const [ledger, setLedger] = useState<LedgerResponse | null>(null);
   const [loading, setLoading] = useState(true);

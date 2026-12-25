@@ -132,6 +132,7 @@ export function propose(
       "Use the original invoice, bill or review workflow for this request.",
     );
   const intents = [
+    ["electricity",has("bijli","electricity","بجلی")],
     [
       "rent",
       has("rent", "kiraya", "kiraya diya", "کرایہ", "کرایہ دیا", "kiraya ada"),
@@ -209,15 +210,16 @@ export function propose(
         ? ["2000", tender]
         : intent === "sale"
           ? [credit ? "1100" : tender, "4000"]
-          : [intent === "rent" ? "5100" : "1200", credit ? "2000" : tender];
+          : [intent==="electricity"?"5310":intent === "rent" ? "5100" : "1200", credit ? "2000" : tender];
   const lines = [debit, cr].map((code, index) => {
-    const account = accounts.find(
+    const utilities=accounts.filter(a=>a.type==="EXPENSE"&&/electric|bijli|power|بجلی/i.test(a.name));
+    const account = code==="5310" ? (utilities.length===1 ? utilities[0] : undefined) : accounts.find(
       (a) =>
         a.code === code &&
         a.type ===
           (code === "4000"
             ? "INCOME"
-            : code === "5100"
+            : code === "5100" || code==="5310"
               ? "EXPENSE"
               : code === "2000"
                 ? "LIABILITY"
@@ -240,5 +242,5 @@ export function propose(
       credit: index === 1 ? amount : "",
     };
   });
-  return { date, narration: message.trim(), lines, warn, intent };
+  return { date, narration: intent==="electricity"?"Electricity bill payment":message.trim(), lines, warn, intent };
 }

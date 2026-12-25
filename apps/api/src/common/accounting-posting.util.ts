@@ -22,6 +22,7 @@ export async function executePosting<T>(
   prisma: PrismaService, businessId: string, userId: string, kind: string,
   dto: PostingDto, prepare: () => Promise<{ id: string; label: string; status: any; startDate: Date; endDate: Date }>,
   work: (tx: Prisma.TransactionClient, period: { id: string; label: string; status: any; startDate: Date; endDate: Date }) => Promise<T>,
+  batch?: Prisma.TransactionClient,
 ): Promise<T> {
   const { operationId, ...payload } = dto;
   if (operationId !== undefined && !/^[a-zA-Z0-9_-]{16,100}$/.test(operationId)) {
@@ -31,7 +32,7 @@ export async function executePosting<T>(
   const where = operationId ? { businessId_userId_operationId: { businessId, userId, operationId } } : undefined;
   const replay = async (): Promise<{ found: false } | { found: true; value: T }> => {
     if (!where) return { found: false };
-    const row = await prisma.postingOperation.findUnique({ where });
+    const row = await (batch || prisma).postingOperation.findUnique({ where });
     if (!row) return { found: false };
     if (row.fingerprint !== fingerprint) {
       throw new ConflictException('This posting operation ID was already used with different details.');
@@ -40,11 +41,12 @@ export async function executePosting<T>(
     return { found: true, value: row.response as unknown as T };
   };
   const prior = await replay();
+  if (prior.found && batch) throw new ConflictException('A reviewed posting already used this receipt.');
   if (prior.found) return prior.value;
 
   const period = await prepare();
   try {
-    return await prisma.$transaction(async (tx) => {
+    const run = async (tx: Prisma.TransactionClient) => {
       if (where && operationId) {
         await tx.postingOperation.create({ data: { businessId, userId, operationId, fingerprint } });
       }
@@ -66,8 +68,10 @@ export async function executePosting<T>(
         });
       }
       return result;
-    }, { maxWait: 5000, timeout: 20000 });
+    };
+    return batch ? await run(batch) : await prisma.$transaction(run, {maxWait:5000,timeout:20000});
   } catch (error) {
+    if(batch) throw error;
     // A concurrent operation may win the unique-key insert. A committed receipt
     // proves the financial writes committed with it. Never retry a fresh write here.
     if (where) {

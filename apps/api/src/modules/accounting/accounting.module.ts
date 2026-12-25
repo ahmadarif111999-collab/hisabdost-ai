@@ -1,3 +1,4 @@
+import { ImportController } from './imports';
 import { WorkspaceSearch } from './workspace-search';
 import { ManagementReports, ReportsController } from './management-reports';
 import { CommercialNotesController, CommercialNotesService } from './commercial-notes';
@@ -52,6 +53,7 @@ import { ReportApprovalService } from './report-approval.service';
   ],
 
   controllers: [
+    ImportController,
     WorkspaceSearch,
     ReportsController,
     CommercialNotesController,

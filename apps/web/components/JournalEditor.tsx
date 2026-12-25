@@ -210,7 +210,7 @@ export function JournalEditor({
     if (
       !pending &&
       !window.confirm(
-        `Post balanced journal voucher for ${selectedBusiness?.name || "this company"} on ${date}?${unassigned ? " Some control-account lines have no party; those amounts will appear as unassigned." : ""}`,
+        initial ? "Submit this unposted journal for independent review?" : `Post balanced journal voucher for ${selectedBusiness?.name || "this company"} on ${date}?${unassigned ? " Some control-account lines have no party; those amounts will appear as unassigned." : ""}`,
       )
     )
       return;
@@ -235,7 +235,7 @@ export function JournalEditor({
     try {
       // Existing helper preserves a payload-specific operation ID on failure/reload.
       const result = await postAccounting<Result>(
-        `${endpoint}/journals`,
+        initial ? `/ai/businesses/${businessId}/journal-review` : `${endpoint}/journals`,
         payload,
       );
       if (mounted.current) {
@@ -299,12 +299,12 @@ export function JournalEditor({
         <Card className="border-emerald-200">
           <p className="font-semibold text-emerald-800">{posted.message}</p>
           <div className="mt-3 flex gap-3">
-            <Link
+            {initial?<Link className={linkClass} href="/approvals">View review queue</Link>:<Link
               className={linkClass}
               href={`/journals/reference/${encodeURIComponent(posted.entry.referenceNo || posted.entry.entryNo)}`}
             >
               View posted journal
-            </Link>
+            </Link>}
             <Button type="button" onClick={reset}>
               Create another voucher
             </Button>
@@ -632,7 +632,7 @@ export function JournalEditor({
                     : pending
                       ? "Retry unchanged voucher"
                       : initial
-                        ? "Approve and post journal"
+                        ? "Submit for independent review"
                         : "Post journal voucher"}
                 </Button>
               </div>
