@@ -54,7 +54,7 @@ The comparison uses two synthetic partners and three client users working in par
 
 ## Sign-in and first visits for batches 6, 12B, 15–16 and 18
 
-The login response includes the same scoped company list as a workspace refresh. The browser uses this once for the matching session. Reloads and access changes still fetch the current list. Password checks use asynchronous native comparison for standard bcrypt hashes with the existing work factor. Legacy formats retain the previous verifier. Authentication still checks the current password hash after verification and records partner logins.
+The login response includes the same scoped company list as a workspace refresh. The browser uses this once for the matching session. Reloads and access changes still fetch the current list. The existing password verifier and work factor are unchanged. Authentication still checks the current password hash after verification and records partner logins.
 
 The login page prepares the two dashboard routes while the user signs in. Menu prefetching prioritizes common screens and explicit pointer or keyboard choices. Register rows no longer preload a separate route for every link.
 

@@ -168,6 +168,14 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
     if (ready && blockedPage) router.replace('/dashboard');
   }, [ready, blockedPage, router]);
   useEffect(() => {
+    if (!ready || blockedPage || pathname !== '/dashboard' || !selected) return;
+    // Prepare static register code alongside the dashboard request. Data and
+    // permissions are always requested by the destination after navigation.
+    for (const route of ['/journals', '/invoices', '/expenses', '/purchases']) {
+      router.prefetch(route);
+    }
+  }, [ready, blockedPage, pathname, router, selected]);
+  useEffect(() => {
     if (!menu) return;
     const outside = (e: MouseEvent) => { if (!navRef.current?.contains(e.target as Node)) setMenu(''); };
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(''); };

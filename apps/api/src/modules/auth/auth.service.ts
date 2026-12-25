@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
-import { compare as verifyPassword } from 'bcrypt';
 import { companyPicker } from '../businesses/company-picker';
 import { PrismaService } from '../../prisma/prisma.service';
 import { matchingIdentities } from './identity';
@@ -64,9 +63,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    // Standard hashes use a worker thread. Preserve support for legacy variants.
-    const verify = /^\$2[ab]\$/.test(user.passwordHash) ? verifyPassword : bcrypt.compare;
-    if (!(await verify(dto.password, user.passwordHash))) {
+    if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
     const session = await this.authPayload(user.id, user.passwordHash, true);
