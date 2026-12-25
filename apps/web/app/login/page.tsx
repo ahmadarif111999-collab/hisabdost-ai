@@ -4,10 +4,11 @@ import { PartnerEntry } from '@/components/PartnerEntry';
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getToken, isClientDemo, login, setToken } from '@/lib/api';
+import { getToken, isClientDemo, login, setToken, type SignInWorkspace } from '@/lib/api';
 
 type AuthResponse = {
   token: string;
+  workspace?: SignInWorkspace;
   user: {
     id: string;
     name: string;
@@ -39,6 +40,9 @@ function LoginForm() {
     }
 
     setCheckingSession(false);
+    // Only static route code is fetched, never another user's dashboard.
+    router.prefetch('/dashboard');
+    router.prefetch('/firm');
   }, [router]);
 
   async function submit(e: FormEvent) {
@@ -53,7 +57,7 @@ function LoginForm() {
       const res = await login<AuthResponse>(email, password);
 
       if (!res?.token || !res.user?.id) throw new Error('Could not verify your session. Please try again.');
-      setToken(res.token);
+      setToken(res.token, res.workspace?.identity.id === res.user.id ? res.workspace : undefined);
       router.replace(res.firm ? '/firm' : '/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
@@ -136,8 +140,8 @@ function LoginForm() {
             </button>
           </form>
           <div className="mt-5 flex flex-wrap justify-between gap-3 text-sm font-semibold text-emerald-800">
-            <Link href="/join" className="hover:underline">Accept invitation</Link>
-            <Link href="/recover" className="hover:underline">Recover access</Link>
+            <Link prefetch={false} href="/join" className="hover:underline">Accept invitation</Link>
+            <Link prefetch={false} href="/recover" className="hover:underline">Recover access</Link>
           </div>
           <p className="mt-7 border-t pt-4 text-xs text-slate-500">Testing environment · Use dummy data only.</p>
         </section>

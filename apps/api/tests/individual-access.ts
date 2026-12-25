@@ -22,7 +22,14 @@ export async function verifyIndividualAccess(prisma: PrismaService) {
   assert.equal(initial.firm,null);
   const imported = 'Legacy_' + randomUUID() + '@example.invalid';
   const legacy = await prisma.user.create({data:{email:' '+imported+' ', name:'Legacy fixture', passwordHash:(await prisma.user.findUniqueOrThrow({where:{email}})).passwordHash}});
-  assert.equal((await auth.login({email:imported.toLowerCase(),password})).user.id,legacy.id);
+  const legacySession = await auth.login({email:imported.toLowerCase(),password});
+  assert.equal(legacySession.user.id,legacy.id);
+  assert.deepEqual(legacySession.workspace,await businesses.workspace(legacy.id));
+  assert.deepEqual(legacySession.workspace?.list,[]);
+  const utfPassword = 'Finance-' + randomUUID() + '-حساب';
+  const unicode = await auth.register({email: randomUUID()+'@example.invalid',password:utfPassword,name:'Unicode'});
+  assert.equal((await auth.login({email:unicode.user.email,password:utfPassword})).user.id,unicode.user.id);
+  await assert.rejects(auth.login({email:unicode.user.email,password:utfPassword+'x'}),/Invalid/);
   await assert.rejects(auth.login({email:imported.replace('_','x'),password}),/Invalid/);
   await prisma.user.create({data:{email:imported.toLowerCase(),name:'Duplicate fixture',passwordHash:legacy.passwordHash}});
   await assert.rejects(auth.login({email:imported,password}),/Invalid/);
@@ -70,7 +77,10 @@ export async function verifyIndividualAccess(prisma: PrismaService) {
   await assert.rejects(auth.login({email,password:newPassword}),/Invalid/);
   const logins = {userId:user.id,action:'PARTNER_LOGIN'};
   assert.equal(await prisma.auditLog.count({where:logins}),0);
-  assert.equal((await auth.login({email,password:password3})).firm?.role,'FIRM_PARTNER');
+  const signedIn = await auth.login({email,password:password3});
+  assert.equal(signedIn.firm?.role,'FIRM_PARTNER');
+  assert.deepEqual(signedIn.workspace,await businesses.workspace(user.id));
+  assert(!JSON.stringify(signedIn.workspace).includes('passwordHash'));
   await auth.me(user.id);
   const events = await prisma.auditLog.findMany({where:logins,select:{
     organizationId:true, entityId:true, beforeJson:true, afterJson:true, ipAddress:true,

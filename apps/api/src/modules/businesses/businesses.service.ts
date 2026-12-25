@@ -1,3 +1,4 @@
+import { companyPicker } from './company-picker';
 import {bookDate} from '../../common/book-date';
 import { extensions, attachOpenings, customCentres, validateProfile } from './setup-extras';
 import { importCentres, parseSelection, templatesFor } from './cost-centre-templates.util';
@@ -100,17 +101,7 @@ export class BusinessesService {
     });
     const firm = identity.memberships.find(m =>
       m.organization.name === PROBIZ_FIRM.name && m.organization.type === PROBIZ_FIRM.type);
-    const list = await this.prisma.business.findMany({
-      where: {
-        status: 'active',
-        OR: [
-          ...(firm ? [{ organizationId: firm.organizationId }] : []),
-          { members: { some: { userId, status: 'active' } } },
-        ],
-      },
-      select: { id: true, name: true, fiscalYearStartMonth: true, fiscalYearStartDay: true },
-      orderBy: { createdAt: 'desc' },
-    });
+    const list = await companyPicker(this.prisma, userId, firm?.organizationId);
     return { list, identity };
   }
 

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
+import { companyPicker } from '../businesses/company-picker';
 import { PrismaService } from '../../prisma/prisma.service';
 import { matchingIdentities } from './identity';
 import { waitUntil } from '@vercel/functions';
@@ -65,7 +66,7 @@ export class AuthService {
     if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
-    const session = await this.authPayload(user.id, user.passwordHash);
+    const session = await this.authPayload(user.id, user.passwordHash, true);
     if (session.firm?.role === 'FIRM_PARTNER') {
       // Record credential acceptance separately from recovery or resuming a session.
       // Never include the request, response, email, IP or a bearer credential.
@@ -154,16 +155,18 @@ export class AuthService {
     return safeUser;
   }
 
-  private async authPayload(userId: string, verifiedHash: string) {
+  private async authPayload(userId: string, verifiedHash: string, includeWorkspace = false) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: {
+      select: {
+        id: true, email: true, name: true, passwordHash: true, updatedAt: true,
         memberships: {
-          where: {
-            status: 'active',
-          },
-          include: {
-            organization: true,
+          where: { status: 'active' }, orderBy: { createdAt: 'asc' },
+          select: {
+            role: true, organizationId: true,
+            organization: { select: {
+              id: true, name: true, type: true, planName: true, clientSlotLimit: true, firmUserLimit: true,
+            } },
           },
         },
       },
@@ -179,12 +182,17 @@ export class AuthService {
           !/^CLIENT_(OWNER|MANAGER|STAFF|VIEWER)$/.test(clients[0].role)) {
         throw new UnauthorizedException('Invalid email or password');
       }
-    }
-
-    if (!user.memberships.length && (await this.prisma.organizationMember.findFirst({where:{userId,status:'revoked'}}) ||
-        await this.prisma.businessMember.findFirst({where:{userId,status:'revoked'}})) &&
-        !await this.prisma.businessMember.findFirst({where:{userId,status:'active'}})) {
-      throw new UnauthorizedException('Invalid email or password');
+    } else if (!user.memberships.length) {
+      const active = await this.prisma.businessMember.findFirst({
+        where: {userId, status: 'active'}, select: {id: true},
+      });
+      if (!active) {
+        const revoked = await Promise.all([
+          this.prisma.organizationMember.findFirst({where:{userId,status:'revoked'},select:{id:true}}),
+          this.prisma.businessMember.findFirst({where:{userId,status:'revoked'},select:{id:true}}),
+        ]);
+        if (revoked.some(Boolean)) throw new UnauthorizedException('Invalid email or password');
+      }
     }
     const token = await this.jwt.signAsync({
       sub: user.id,
@@ -199,7 +207,18 @@ export class AuthService {
         membership.organization.type === PROBIZ_FIRM.type,
     );
 
+    const workspace = includeWorkspace ? {
+      identity: {
+        id: user.id, name: user.name,
+        memberships: user.memberships.map(({role, organizationId, organization}) => ({
+          role, organizationId, organization: { name: organization.name, type: organization.type },
+        })),
+      },
+      list: await companyPicker(this.prisma, user.id, firmMembership?.organizationId),
+    } : undefined;
+
     return {
+      ...(workspace && {workspace}),
       token,
       user: {
         id: user.id,

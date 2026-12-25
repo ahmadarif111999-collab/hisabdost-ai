@@ -4,15 +4,9 @@ import {Commands} from './Commands';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, clearBusinessId, clearToken, getBusinessId, getToken, isClientDemo, setBusinessId } from '@/lib/api';
+import { api, clearBusinessId, clearToken, getBusinessId, getToken, isClientDemo, setBusinessId, takeSignInWorkspace, type Business, type Session, type SignInWorkspace } from '@/lib/api';
 
-type Business = {
-  id: string;
-  name: string;
-  fiscalYearStartMonth?: number;
-  fiscalYearStartDay?: number;
-};
-type Session = { id?:string;name?: string; memberships?: Array<{ role?:string; organization?: { type?: string; name?: string } }> };
+
 type Workspace = { userId:string; businesses: Business[]; businessId: string; selectedBusiness?: Business; firmAccess: boolean };
 type Item = { label: string; href: string };
 type Group = { title: string; items: Item[] };
@@ -34,6 +28,9 @@ const clientGroups: Group[] = [
   { title: 'Documents', items: [item('Document vault', '/documents'), item('Missing documents', '/documents?missing=true')] },
   { title: 'Setup', items: [item('Accounting periods', '/periods'), item('Users & access', '/accountant')] },
 ];
+// Limit speculative downloads when a menu opens. Less common routes
+// start loading on hover or keyboard focus.
+const commonRoutes = new Set(['/journals', '/invoices', '/purchases', '/expenses', '/reports/centres', '/financial-statements']);
 const firmRoutes = new Set(['/firm', '/firm/billing', '/onboarding', '/account-library', '/cost-centre-library', '/accountant']);
 const WorkspaceContext = createContext<Workspace | null>(null);
 export function useWorkspace() {
@@ -102,7 +99,8 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
       setError('');
       try {
         // Older API deployments return the plain company array during rollouts.
-        const workspace = await api<{list: Business[]; identity: Session} | Business[]>('/businesses?workspace=1');
+        const initialData = initial && token ? takeSignInWorkspace(token) : undefined;
+        const workspace = initialData ?? await api<SignInWorkspace | Business[]>('/businesses?workspace=1');
         const list = Array.isArray(workspace) ? workspace : workspace.list;
         const identity = Array.isArray(workspace) ? await api<Session>('/auth/me') : workspace.identity;
         if (!currentSession() || request !== version.current) return;
@@ -170,6 +168,14 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
     if (ready && blockedPage) router.replace('/dashboard');
   }, [ready, blockedPage, router]);
   useEffect(() => {
+    if (!ready || blockedPage || pathname !== '/dashboard' || !selected) return;
+    // Prepare static register code alongside the dashboard request. Data and
+    // permissions are always requested by the destination after navigation.
+    for (const route of ['/journals', '/invoices', '/expenses', '/purchases']) {
+      router.prefetch(route);
+    }
+  }, [ready, blockedPage, pathname, router, selected]);
+  useEffect(() => {
     if (!menu) return;
     const outside = (e: MouseEvent) => { if (!navRef.current?.contains(e.target as Node)) setMenu(''); };
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(''); };
@@ -223,7 +229,7 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
             </div>
           )}
           <div className="hd-command flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 text-white lg:px-7">
-            <Link href={firmAccess ? '/firm' : '/dashboard'} className="flex shrink-0 items-center gap-2" aria-label="HisabDost home">
+            <Link prefetch={false} href={firmAccess ? '/firm' : '/dashboard'} className="flex shrink-0 items-center gap-2" aria-label="HisabDost home">
               <span className="grid h-8 w-8 place-items-center rounded-md bg-emerald-200 text-lg font-bold text-[#162c38]">H</span>
               <span><span className="block text-lg font-bold leading-5 tracking-tight">hisabdost.</span><span className="block text-[9px] uppercase tracking-[.2em] text-slate-300">Enterprise</span></span>
             </Link>
@@ -238,12 +244,12 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
                   <option value="">{firmMode ? 'Open a company…' : 'Select company'}</option>{businesses.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               </div>
-              {selectedBusiness && !firmMode && <Link href="/periods" title="Configured fiscal calendar; reports retain their own date filters" className="shrink-0 rounded border border-white/20 px-3 py-2 text-xs text-slate-100 hover:bg-white/10">{fiscalLabel}</Link>}
+              {selectedBusiness && !firmMode && <Link prefetch={false} href="/periods" title="Configured fiscal calendar; reports retain their own date filters" className="shrink-0 rounded border border-white/20 px-3 py-2 text-xs text-slate-100 hover:bg-white/10">{fiscalLabel}</Link>}
             </div>
             <div className="hd-tools ml-auto flex shrink-0 items-center gap-3 text-sm">
               <button type="button" className="hd-open-nav rounded border border-white/20 px-2 py-2 text-xs" aria-expanded={mobileNav} onClick={()=>showNav(!mobileNav)}>Menu</button>
               <Commands key={selected+pathname+firmMode} company={selected} firm={firmMode} routes={groups.flatMap(g=>g.items.map(item=>({...item,section:g.title})))}/>
-              {selected && <Link href={'/chat?from='+encodeURIComponent(groups.find(g=>g.items.some(i=>matches(i.href)))?.title||'Accounting')} className="font-semibold text-emerald-200 hover:text-white">AI Assistant</Link>}
+              {selected && <Link prefetch={false} href={'/chat?from='+encodeURIComponent(groups.find(g=>g.items.some(i=>matches(i.href)))?.title||'Accounting')} className="font-semibold text-emerald-200 hover:text-white">AI Assistant</Link>}
               <span className="hidden max-w-[8rem] truncate text-slate-300 xl:inline" title={session?.name}>{session?.name}</span>
               <button type="button" onClick={logout} className="rounded border border-white/20 px-3 py-2 text-xs hover:bg-white/10">Sign out</button>
             </div>
@@ -252,10 +258,10 @@ function PersistentWorkspace({ children }: { children: ReactNode }) {
             {groups.map(g => {
               const active = g.items.some(i => matches(i.href));
               return <div key={g.title} className="relative">
-                {g.items.length === 1 ? <Link href={g.items[0].href} className={`block border-b-2 px-3 py-3 text-sm ${active ? 'border-[#087c65] font-semibold text-[#087c65]' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{g.title}</Link> : <>
+                {g.items.length === 1 ? <Link prefetch={false} href={g.items[0].href} className={`block border-b-2 px-3 py-3 text-sm ${active ? 'border-[#087c65] font-semibold text-[#087c65]' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{g.title}</Link> : <>
                   <button type="button" aria-expanded={menu === g.title} onClick={() => setMenu(old => old === g.title ? '' : g.title)} className={`border-b-2 px-3 py-3 text-sm ${active || menu === g.title ? 'border-[#087c65] font-semibold text-[#087c65]' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{g.title} <span aria-hidden="true" className="ml-1 text-[10px]">▾</span></button>
                   {menu === g.title && <div className={`hd-dropdown absolute top-full z-50 min-w-[12rem] rounded-md border border-slate-200 bg-white p-1.5 shadow-lg ${g.title === 'Setup' || g.title === 'Documents' ? 'right-0' : 'left-0'}`}>
-                    {g.items.map(i => <Link key={i.href} href={i.href} prefetch={i.href.startsWith('/reports/') ? true : undefined} onClick={() => setMenu('')} className={`block rounded px-3 py-2 text-sm hover:bg-slate-100 focus:bg-slate-100 ${matches(i.href) ? 'font-medium text-[#087c65]' : 'text-slate-700'}`}>{i.label}</Link>)}
+                    {g.items.map(i => <Link key={i.href} href={i.href} prefetch={commonRoutes.has(i.href)} onMouseEnter={() => router.prefetch(i.href)} onFocus={() => router.prefetch(i.href)} onClick={() => setMenu('')} className={`block rounded px-3 py-2 text-sm hover:bg-slate-100 focus:bg-slate-100 ${matches(i.href) ? 'font-medium text-[#087c65]' : 'text-slate-700'}`}>{i.label}</Link>)}
                   </div>}
                 </>}
               </div>;

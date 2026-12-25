@@ -214,7 +214,7 @@ export default function JournalsPage() {
                         </td>
                         <td className="px-4 py-3 text-slate-600">{entry.status}</td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <Link className="hd-register-action" href={/^JE-\d{4}-\d{6}$/.test(entry.entryNo) ? `/journals/reference/${encodeURIComponent(entry.entryNo)}` : `/journals/reference/JE-PENDING?entryId=${encodeURIComponent(entry.id)}`}>View entry <span aria-hidden="true">›</span></Link>
+                          <Link prefetch={false} className="hd-register-action" href={/^JE-\d{4}-\d{6}$/.test(entry.entryNo) ? `/journals/reference/${encodeURIComponent(entry.entryNo)}` : `/journals/reference/JE-PENDING?entryId=${encodeURIComponent(entry.id)}`}>View entry <span aria-hidden="true">›</span></Link>
                         </td>
                       </tr>
                     ))}

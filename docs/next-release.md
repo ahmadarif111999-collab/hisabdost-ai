@@ -52,6 +52,14 @@ The workspace now requests the signed-in identity and authorized company picker 
 
 The comparison uses two synthetic partners and three client users working in parallel on protected deployments. Each round checks the selected company and returned records. A separate read-only check measures public demo navigation. Detailed timings and test limitations belong in the release PR and QA workbook. No database migration is needed.
 
+## Sign-in and first visits for batches 6, 12B, 15–16 and 18
+
+The login response includes the same scoped company list as a workspace refresh. The browser uses this once for the matching session. Reloads and access changes still fetch the current list. The existing password verifier and work factor are unchanged. Authentication still checks the current password hash after verification and records partner logins.
+
+The login page prepares the two dashboard routes while the user signs in. Menu prefetching prioritizes common screens and explicit pointer or keyboard choices. Register rows no longer preload a separate route for every link.
+
+The release comparison uses 10, 20 and 50 separate authenticated browser contexts, four synthetic partners per group and the remaining users in five separate client companies. The protected tests cover first visits and simultaneous reads. The QA workbook distinguishes laptop and network timing from API response times. All existing numbered requirements remain in place.
+
 ## Evidence and boundaries
 
 The release suites use isolated companies and authenticated Chrome sessions. They cover representative roles and workflows. They do not exhaust every role and action combination. The live check signs into all five demo accounts, verifies their dashboards, reload and sign-out, tests all 20 cross-company denials and checks 10 firm and team denials. No live client entries, tax rates, passwords or partner memberships were changed for testing.
