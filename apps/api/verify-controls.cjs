@@ -19,6 +19,8 @@ for (const key of Object.keys(grants)) {
     const m = { role, extraAccess: [key] };
     for (const other of Object.keys(grants))
       assert.equal(assignedGrant(m, other), key === other);
+    assert(!assignedGrant({ role }, key));
+    assert(!assignedGrant({ role, extraAccess: key }, key));
     assert(!assignedGrant({ ...m, extraAccess: [] }, key));
     assert(!assignedGrant({ ...m, role: "CLIENT_REVIEWER" }, key));
   }

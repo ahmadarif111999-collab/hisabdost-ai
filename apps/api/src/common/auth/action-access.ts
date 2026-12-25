@@ -286,6 +286,7 @@ export function assignedGrant(m: Member, kind: string) {
     !!m &&
     ["CLIENT_STAFF", "CLIENT_ASSIGNED"].includes(m.role) &&
     Object.hasOwn(grants, kind) &&
+    Array.isArray(m.extraAccess) &&
     m.extraAccess.includes(kind)
   );
 }
