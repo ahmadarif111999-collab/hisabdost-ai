@@ -20,8 +20,7 @@ export class FirmService {
   async dashboard(userId: string) {
     const membership = await this.businesses.ensureFirmUser(userId);
 
-    await this.businesses.ensureFirmAccountLibrary(userId);
-
+    // The system library is static. This dashboard only needs the verified membership.
     const [
       clients,
       members,

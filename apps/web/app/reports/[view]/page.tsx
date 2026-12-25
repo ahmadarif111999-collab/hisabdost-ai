@@ -70,7 +70,7 @@ export default function Page() {
       {Object.hasOwn(names, view) ? (
         <Workspace key={businessId + view} company={businessId} kind={view} />
       ) : (
-        <Link href="/reports">Report builder</Link>
+        <Link prefetch={false} href="/reports">Report builder</Link>
       )}
     </ClientRequired>
   );
@@ -202,13 +202,13 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
     if (typeof v === "number") return number.format(v);
     if ((col === "Journal" || col === "Reference") && /^JE-\d{4}-\d+$/.test(v))
       return (
-        <Link className={link} href={"/journals/reference/" + v}>
+        <Link prefetch={false} className={link} href={"/journals/reference/" + v}>
           {v}
         </Link>
       );
     if (col === "Reference" && /^(INV|PUR|EXP)-\d{4}-\d+$/.test(v))
       return (
-        <Link
+        <Link prefetch={false}
           className={link}
           href={
             "/" +
@@ -237,7 +237,7 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
         <h1 className="my-2 text-2xl font-semibold">{names[kind]}</h1>
         <nav className="flex flex-wrap gap-4 print:hidden">
           {Object.keys(names).map((n) => (
-            <Link
+            <Link prefetch={false}
               key={n}
               href={"/reports/" + n}
               className={
@@ -361,7 +361,7 @@ function Workspace({ company, kind }: { company: string; kind: string }) {
               >
                 {data.direct ? "Download report" : "Request export"}
               </Button>
-              <Link href="/export-history" className={link}>
+              <Link prefetch={false} href="/export-history" className={link}>
                 Export history
               </Link>
             </div>

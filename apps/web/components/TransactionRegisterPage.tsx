@@ -548,7 +548,7 @@ export function TransactionRegisterPage({
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Link
+              <Link prefetch={false}
                 href={
                   isExpense
                     ? '/purchases'
@@ -562,7 +562,7 @@ export function TransactionRegisterPage({
                   : 'Expenses'}
               </Link>
 
-              <Link
+              <Link prefetch={false}
                 href="/transactions"
                 className="hd-register-action"
               >
@@ -1062,7 +1062,7 @@ export function TransactionRegisterPage({
                           </td>
 
                           <td className="border-b border-slate-100 px-3 py-4">
-                            <Link
+                            <Link prefetch={false}
                               href={`/journals?reference=${encodeURIComponent(
                                 row.journalReference,
                               )}`}
@@ -1130,7 +1130,7 @@ export function TransactionRegisterPage({
                                 </span>
 
                                 <div>
-                                  <Link
+                                  <Link prefetch={false}
                                     href={`/documents?reference=${encodeURIComponent(
                                       row.documentReference,
                                     )}`}
@@ -1154,7 +1154,7 @@ export function TransactionRegisterPage({
                                 </span>
 
                                 <div>
-                                  <Link
+                                  <Link prefetch={false}
                                     href={`/documents?reference=${encodeURIComponent(
                                       row.documentReference,
                                     )}`}
@@ -1169,7 +1169,7 @@ export function TransactionRegisterPage({
                                 </div>
                               </div>
                             ) : (
-                              <Link
+                              <Link prefetch={false}
                                 href="/documents?missing=true"
                                 className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
                               >

@@ -211,7 +211,7 @@ export default function FirmPage() {
             </div>
 
             <Card className="border-slate-200">
-              <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Firm billing</p><h2 className="mt-1 text-lg font-semibold">Professional fee receivables</h2><p className="text-sm text-slate-500">Track firm fees, overdue invoices and receipts separately from client sales.</p></div><Link href="/firm/billing" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white">Open firm billing</Link></div>
+              <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Firm billing</p><h2 className="mt-1 text-lg font-semibold">Professional fee receivables</h2><p className="text-sm text-slate-500">Track firm fees, overdue invoices and receipts separately from client sales.</p></div><Link prefetch={false} href="/firm/billing" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white">Open firm billing</Link></div>
             </Card>
             <div id="active-clients" className="grid grid-cols-1 scroll-mt-36 gap-6">
               <Card>
@@ -224,7 +224,7 @@ export default function FirmPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-xs font-semibold text-slate-600">{data.clients.length} active</span>
-                    {clientLimitReached ? <span className="text-sm text-slate-500">Client limit reached</span> : <Link href="/onboarding" className="rounded-md bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">+ Add Client</Link>}
+                    {clientLimitReached ? <span className="text-sm text-slate-500">Client limit reached</span> : <Link prefetch={false} href="/onboarding" className="rounded-md bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">+ Add Client</Link>}
                   </div>
                 </div>
 
@@ -307,7 +307,7 @@ export default function FirmPage() {
                   </p>
                 </div>
 
-                {data.canManageTeam && <Link href="/accountant" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white">Manage users and invitations</Link>}
+                {data.canManageTeam && <Link prefetch={false} href="/accountant" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white">Manage users and invitations</Link>}
               </div>
 
               <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -324,7 +324,7 @@ export default function FirmPage() {
             </Card></div>
 
             <div className="flex justify-end">
-              <Link
+              <Link prefetch={false}
                 href="/dashboard"
                 className="rounded-2xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
@@ -371,7 +371,7 @@ function Metric({
   }
 
   return (
-    <Link href={href} className="group block h-full" aria-label={`Open ${label}`}>
+    <Link prefetch={false} href={href} className="group block h-full" aria-label={`Open ${label}`}>
       {content}
     </Link>
   );

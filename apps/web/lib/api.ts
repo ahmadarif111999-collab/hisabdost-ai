@@ -26,6 +26,24 @@ export async function login<T extends { token: string }>(email: string, password
   return demo && result?.token ? { ...result, token: demoPrefix + result.token } : result;
 }
 
+export type Business = {
+  id: string;
+  name: string;
+  fiscalYearStartMonth?: number;
+  fiscalYearStartDay?: number;
+};
+export type Session = { id?:string;name?: string; memberships?: Array<{ role?:string; organization?: { type?: string; name?: string } }> };
+export type SignInWorkspace = { list: Business[]; identity: Session };
+
+// Hand off the sign-in response to the very next mount only. No company names,
+// roles, or balances are written to storage or reused on a refresh.
+let pendingWorkspace: { token: string; value: SignInWorkspace; expires: number } | undefined;
+export function takeSignInWorkspace(token: string) {
+  const next = pendingWorkspace;
+  pendingWorkspace = undefined;
+  return next?.token === token && Date.now() < next.expires ? next.value : undefined;
+}
+
 const TOKEN_KEY = 'pakbooks_token';
 const BUSINESS_KEY = 'pakbooks_business_id';
 
@@ -42,13 +60,14 @@ export function getToken() {
   return localStorage.getItem(TOKEN_KEY);
 }
 
-export function setToken(token: string) {
+export function setToken(token: string, workspace?: SignInWorkspace) {
   if (typeof window === 'undefined') {
     return;
   }
 
   if (getToken() !== token) localStorage.removeItem(BUSINESS_KEY);
   localStorage.setItem(TOKEN_KEY, token);
+  pendingWorkspace = workspace ? {token, value: workspace, expires: Date.now() + 5000} : undefined;
 
   window.dispatchEvent(
     new Event('pakbooks-auth-changed'),
@@ -60,6 +79,7 @@ export function clearToken() {
     return;
   }
 
+  pendingWorkspace = undefined;
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(BUSINESS_KEY);
 
