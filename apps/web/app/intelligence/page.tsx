@@ -1,5 +1,6 @@
 "use client";
 import { LocalReference } from "@/components/LocalReference";
+import { interpret, label, type Finding, type Side } from "@/lib/accuracy";
 import { scan } from "@/lib/local-accounting";
 
 import Link from "next/link";
@@ -325,6 +326,10 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
   const [ur, urdu] = useState(false),
     [month, setMonth] = useState(defaultEndDate().slice(0, 7)),
     [question, ask] = useState("");
+  const [preferred, prefer] = useState<Language>();
+  const [examples, showExamples] = useState(false);
+  const [finding, showFinding] = useState<Finding>();
+  const pending = useRef<{ side: Side; lang: Language }>();
   const [profile, setProfile] = useState<ProfileState>(),
     [lesson, teach] = useState<Lesson>(),
     [roman, setRoman] = useState(false);
@@ -342,7 +347,9 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
   }, [data]);
   const t: T = (a, b) => (ur ? b : a);
   useEffect(() => () => inflight.current?.abort(), []);
-  function reset() {
+  function reset(preserveMethod = false) {
+    if (!preserveMethod) pending.current = undefined;
+    showFinding(undefined);
     inflight.current?.abort();
     setData(undefined);
     teach(undefined);
@@ -351,8 +358,28 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
   }
   function askFollowUp() {
     const q = question.toLowerCase().trim();
+    const prior = pending.current;
+    pending.current = undefined;
+    if (profile?.businessId === id && id === getBusinessId()) {
+      const local = interpret(
+        q,
+        preferred ?? (prior && q.length < 16 ? prior.lang : undefined),
+        prior?.side,
+      );
+      if (local) {
+        reset();
+        remember(undefined);
+        showFinding(local);
+        if (local.next)
+          pending.current = { side: local.next, lang: local.lang };
+        return;
+      }
+    }
     follow("overview");
-    if (/[\u0600-\u06ff]/.test(q)) {
+    if (preferred) {
+      urdu(preferred === "ur");
+      setRoman(preferred === "roman");
+    } else if (/[\u0600-\u06ff]/.test(q)) {
       urdu(true);
       setRoman(false);
     } else if (
@@ -381,6 +408,16 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
     )
       return run("liquidity");
     const help = lessonFor(q);
+    if (help && (profile?.businessId !== id || getBusinessId() !== id)) {
+      reset();
+      fail(
+        t(
+          "Guidance requires access to this company. Check your permissions and try again.",
+          "رہنمائی کے لیے اس کمپنی تک رسائی درکار ہے۔ اپنی اجازت چیک کریں۔",
+        ),
+      );
+      return;
+    }
     if (help) {
       reset();
       remember(undefined);
@@ -502,6 +539,9 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
           type="button"
           className={field + " font-semibold"}
           onClick={() => {
+            prefer(!ur ? "ur" : undefined);
+            pending.current = undefined;
+            showFinding(undefined);
             urdu(!ur);
             setRoman(false);
             ask("");
@@ -518,6 +558,9 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
           className={link}
           onClick={() => {
             urdu(false);
+            prefer(!roman ? "roman" : undefined);
+            pending.current = undefined;
+            showFinding(undefined);
             setRoman(!roman);
           }}
         >
@@ -574,7 +617,7 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
               dir="auto"
               onChange={(e) => {
                 ask(e.target.value);
-                reset();
+                reset(true);
               }}
               placeholder={questions.profit[ur ? 1 : 0]}
             />
@@ -627,8 +670,103 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
             </button>
           ))}
         </div>
+        {profile?.businessId === id && (
+          <div className="mt-3">
+            <button
+              type="button"
+              aria-expanded={examples}
+              className="text-xs font-semibold text-teal-800 underline"
+              onClick={() => showExamples(!examples)}
+            >
+              {t(
+                "Try a calculation or a workflow question",
+                "حساب یا طریقہ کار کی مثالیں",
+              )}
+            </button>
+            {examples && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {{
+                  en: [
+                    "Invoice total 12500 receipts 5000 credits 350",
+                    "Net sales 80000 net profit 18000",
+                    "Explain a duplicate payment",
+                    "Supplier bill paid",
+                  ],
+                  ur: [
+                    "انوائس کی رقم ۱۲۵۰۰ وصولی ۵۰۰۰ کریڈٹ ۳۵۰",
+                    "خالص فروخت ۸۰۰۰۰ خالص منافع ۱۸۰۰۰",
+                    "دہری ادائیگی سمجھائیں",
+                    "سپلائر کا بل ادا کیا",
+                  ],
+                  roman: [
+                    "Invoice 12500 wasooli 5000 credit 350",
+                    "Sales 80000 munafa 18000",
+                    "Dobara payment kya hai?",
+                    "Supplier ka bill ada kiya",
+                  ],
+                }[language].map((value) => (
+                  <button
+                    type="button"
+                    key={value}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs"
+                    onClick={() => {
+                      reset();
+                      ask(value);
+                      showExamples(false);
+                    }}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <Provider id={id} onChange={setProfile} />
       </section>
+      {profile?.businessId === id && finding && (
+        <section
+          data-result={finding.code}
+          lang={finding.lang === "roman" ? "ur-Latn" : finding.lang}
+          aria-live="polite"
+          className="rounded-xl border border-teal-200 bg-teal-50 p-4 leading-7 text-teal-950"
+        >
+          <p
+            dir="auto"
+            className={finding.value ? "text-lg font-semibold" : "text-base"}
+          >
+            {finding.text}
+          </p>
+          {finding.source && (
+            <p className="mt-1 text-xs text-teal-800" dir="auto">
+              {finding.source}
+            </p>
+          )}
+          {finding.code === "invoice" && (
+            <Link
+              className="mt-2 inline-block font-semibold underline"
+              prefetch={false}
+              href="/invoices"
+            >
+              {label("link", finding.lang)}
+            </Link>
+          )}
+          {finding.voucher && (
+            <p className="mt-2">
+              <b>{finding.voucher}</b> · {label("doc", finding.lang)}{" "}
+              {profile.partner && (
+                <Link
+                  className="font-semibold underline"
+                  prefetch={false}
+                  href={"/treasury-voucher?type=" + finding.voucher}
+                >
+                  {finding.voucher} ↗
+                </Link>
+              )}
+            </p>
+          )}
+        </section>
+      )}
       {profile && <LocalReference language={language} />}
       {lesson && (
         <>

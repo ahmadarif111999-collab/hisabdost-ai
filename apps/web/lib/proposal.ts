@@ -1,3 +1,4 @@
+import rules from "./guide-rules.json";
 import { normalize, expandAmount, scan } from "./local-accounting";
 // Suggestions are untrusted input. The journal endpoint is the only writer.
 type Choice = { id: string; name: string; code: string | null };
@@ -33,11 +34,23 @@ export function propose(
   const text = expandAmount(raw),
     source = words(raw);
   const facts = scan(raw);
+  if (
+    facts.has("profit") ||
+    /[?؟]|\b(explain|calculate|how much|what is|kitna|bataye|batao)\b|کتنا|بتائیں|سمجھائیں/iu.test(
+      raw,
+    )
+  )
+    throw Error(
+      "Use Financial Intelligence for questions. Describe one confirmed transaction for a draft.",
+    );
   if (facts.has("advance") || facts.possibleDeposit)
     throw Error(
       "Review the advance separately. Do not treat it as a sale or invoice settlement.",
     );
   if (
+    [...rules.risk.split("|"), ...rules.negative.split("|")].some((t) =>
+      source.includes(words(t)),
+    ) ||
     facts.has("tax") ||
     facts.has("exception") ||
     /[%٪()−]|\b(?:less|plus|except|minus|instead|partial|partly|reversed|unless|accrued|unpaid|outstanding rent|payable rent)\b|بقایا کرایہ|منسوخ|جزوی|غیر ادا/iu.test(

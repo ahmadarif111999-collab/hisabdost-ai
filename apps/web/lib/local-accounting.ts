@@ -1,3 +1,4 @@
+import rules from "./guide-rules.json";
 import cards from "./accounting-library.json";
 import vocabulary from "./transaction-dictionary.json";
 
@@ -15,7 +16,7 @@ export const normalize = (s: string) =>
     .replace(/٬/g, ",")
     .replace(/\s+/g, " ")
     .trim();
-const words = (s: string) =>
+export const words = (s: string) =>
   " " +
   normalize(s)
     .replace(/[^\p{L}\p{N}]+/gu, " ")
@@ -34,6 +35,8 @@ export function scan(s: string) {
   const expense = (["rent", "electricity", "internet", "fuel"] as const).filter(
     has,
   );
+  const marginQuestion =
+    has("profit") && !expense.length && !has("payment") && !has("receipt");
   const activity =
     has("receipt") ||
     has("payment") ||
@@ -46,6 +49,7 @@ export function scan(s: string) {
     (bill || has("outstanding") || has("supplier") || has("customer")) &&
     !expense.length;
   const ambiguous =
+    rules.negative.split("|").some((k) => text.includes(words(k))) ||
     methods.length !== 1 ||
     methods[0] === "credit" ||
     has("exception") ||
@@ -68,27 +72,29 @@ export function scan(s: string) {
           ? "advance"
           : has("exception") || possibleDeposit
             ? "review"
-            : settlement || bill
-              ? ambiguous
-                ? "clarify"
-                : has("supplier")
-                  ? "payment"
-                  : has("customer") || has("receipt")
-                    ? "receipt"
-                    : "clarify"
-              : expense.length === 1
-                ? expense[0]
-                : expense.length > 1
-                  ? "review"
-                  : has("sale")
-                    ? "sale"
-                    : has("purchase")
-                      ? "purchase"
-                      : has("receipt")
-                        ? "receipt"
-                        : has("profit")
-                          ? "profit"
-                          : "unknown";
+            : marginQuestion
+              ? "profit"
+              : settlement || bill
+                ? ambiguous
+                  ? "clarify"
+                  : has("supplier")
+                    ? "payment"
+                    : has("customer") || has("receipt")
+                      ? "receipt"
+                      : "clarify"
+                : expense.length === 1
+                  ? expense[0]
+                  : expense.length > 1
+                    ? "review"
+                    : has("sale")
+                      ? "sale"
+                      : has("purchase")
+                        ? "purchase"
+                        : has("receipt")
+                          ? "receipt"
+                          : has("profit")
+                            ? "profit"
+                            : "unknown";
   return {
     has,
     language,

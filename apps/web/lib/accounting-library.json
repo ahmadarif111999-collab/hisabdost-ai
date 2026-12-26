@@ -351,5 +351,108 @@
     "roman": "Jurisdiction, item ya service, date aur registration check karein. Mutaliqa qanoon aur notifications dekh kar tax review karwayen.",
     "source": "FBR legislation · checked 26 Dec 2026",
     "href": "https://www.fbr.gov.pk/laws"
+  },
+  {
+    "id": "duplicate",
+    "title": "Duplicate payments",
+    "terms": [
+      "duplicate payment",
+      "double payment",
+      "dobara payment",
+      "do dafa",
+      "دو بار",
+      "دہری ادائیگی"
+    ],
+    "en": "Before entering a payment, compare the supplier, reference, amount and date with posted vouchers and bank records. Investigate any match before continuing.",
+    "ur": "ادائیگی درج کرنے سے پہلے سپلائر، حوالہ، رقم اور تاریخ کا موازنہ درج واؤچروں اور بینک کے ریکارڈ سے کریں۔ مماثلت کی صورت میں پہلے تحقیق کریں۔",
+    "roman": "Payment se pehle supplier, reference, raqam aur tareekh ko posted vouchers aur bank record se milayen. Agar match mile to pehle tasdeeq karein.",
+    "source": "HisabDost · Workflow guide",
+    "href": ""
+  },
+  {
+    "id": "period",
+    "title": "Closed periods",
+    "terms": [
+      "period lock",
+      "locked period",
+      "closed period",
+      "month-end lock",
+      "mahina band",
+      "band muddat",
+      "بند مدت",
+      "بند مہینہ"
+    ],
+    "en": "Check the document date and the period status. Ask an authorized reviewer about a correction in a closed period. Do not silently change its date.",
+    "ur": "دستاویز کی تاریخ اور مدت کی حالت چیک کریں۔ بند مدت میں درستگی کے لیے مجاز شخص سے رجوع کریں۔ تاریخ خود سے نہ بدلیں۔",
+    "roman": "Document ki tareekh aur period ka status dekhein. Band period mein correction ke liye authorized reviewer se poochein. Tareekh khud na badlein.",
+    "source": "HisabDost · Workflow guide",
+    "href": ""
+  },
+  {
+    "id": "centre",
+    "title": "Cost centres",
+    "terms": [
+      "cost centre",
+      "cost center",
+      "cost centres",
+      "cost centers",
+      "kharch ki jagah",
+      "لاگت کا مرکز",
+      "کاسٹ سینٹر"
+    ],
+    "en": "Choose the active cost centre that benefited from the transaction. For shared costs, check the allocation basis and reconcile every part to the original total.",
+    "ur": "اس لین دین کے لیے متعلقہ فعال کاسٹ سینٹر منتخب کریں۔ مشترکہ اخراجات کی تقسیم اور تمام حصوں کا اصل رقم سے موازنہ کریں۔",
+    "roman": "Sahi active cost centre chunein. Mushtarka kharchon ki taqseem ka tareeqa check karein aur tamam hisson ka total asal raqam se milayen.",
+    "source": "HisabDost · Workflow guide",
+    "href": ""
+  },
+  {
+    "id": "opening",
+    "title": "Opening balances",
+    "terms": [
+      "opening balance",
+      "opening balances",
+      "ibtidai balance",
+      "افتتاحی بیلنس",
+      "ابتدائی بیلنس"
+    ],
+    "en": "Tie each opening amount to the approved closing trial balance. Check the cut-off date and reconcile customer and supplier totals before posting.",
+    "ur": "ہر ابتدائی رقم کو منظور شدہ اختتامی ٹرائل بیلنس سے ملائیں۔ پوسٹنگ سے پہلے تاریخ اور گاہکوں اور سپلائرز کے مجموعے چیک کریں۔",
+    "roman": "Ibtidai raqam ko approved closing trial balance se milayen. Posting se pehle tareekh aur customer aur supplier ke totals check karein.",
+    "source": "HisabDost · Workflow guide",
+    "href": ""
+  },
+  {
+    "id": "creditNote",
+    "title": "Credit notes",
+    "terms": [
+      "credit memo",
+      "credit note",
+      "credit notes",
+      "credit note kya",
+      "کریڈٹ نوٹ"
+    ],
+    "en": "Link the credit note to the original invoice. Verify the reason, amount, tax treatment and remaining balance before applying it.",
+    "ur": "کریڈٹ نوٹ کو اصل انوائس سے منسلک کریں۔ لاگو کرنے سے پہلے وجہ، رقم، ٹیکس اور بقایا رقم چیک کریں۔",
+    "roman": "Credit note ko asal invoice se milayen. Apply karne se pehle wajah, raqam, tax aur baqi balance check karein.",
+    "source": "HisabDost · Workflow guide",
+    "href": ""
+  },
+  {
+    "id": "privacy",
+    "title": "Company access",
+    "terms": [
+      "company access",
+      "access rights",
+      "data access",
+      "company ki access",
+      "رسائی کے حقوق",
+      "کمپنی تک رسائی"
+    ],
+    "en": "Check the selected company and your assigned role. Only an authorized administrator can grant the missing permission. Never share a password.",
+    "ur": "منتخب کمپنی اور اپنا کردار چیک کریں۔ صرف مجاز منتظم مطلوبہ اجازت دے سکتا ہے۔ پاس ورڈ کسی سے شیئر نہ کریں۔",
+    "roman": "Selected company aur apna role dekhein. Sirf authorized administrator ijazat de sakta hai. Password kisi se share na karein.",
+    "source": "HisabDost · Workflow guide",
+    "href": ""
   }
 ]

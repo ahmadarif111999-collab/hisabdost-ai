@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { interpret } from "../lib/accuracy";
 import { propose } from "../lib/proposal";
 import {
   scan,
@@ -12,6 +13,58 @@ import {
 import { localGuide, routeModels, type Route } from "../lib/local-guide";
 import { verifyAssistant } from "../../api/tests/phase2-workspace";
 verifyAssistant();
+for (const question of [
+  "What is our margin on sales?",
+  "فروخت پر منافع کی شرح کیا ہے؟",
+  "Sales par profit margin kya hai?",
+]) {
+  assert.equal(scan(question).type, "profit");
+  assert.throws(() =>
+    propose(
+      question + " 950 cash",
+      {
+        accounts: [],
+        customers: [],
+        vendors: [],
+        costCentres: [],
+        canPostReviewAccounts: false,
+      },
+      "2026-12-26",
+    ),
+  );
+}
+for (const [q, expected] of [
+  ["Explain a credit note", "creditNote"],
+  ["What should our team check for bank reconciliation?", "bank"],
+  ["Help with the opening balance", "opening"],
+  ["Journal entry ka farq samjhao", "journal"],
+  ["I need help with trial balance", "statements"],
+  ["customer invoice refund paid cash", "review"],
+  ["We paid the supplier in cash or by bank", "conflict"],
+  ["Customer deposit received", "advance"],
+  ["ہمارے اکاؤنٹ کا پاس ورڈ", "restricted"],
+  ["aaj ka mausam", "offline"],
+  ["Sales 0 profit 7", "zero"],
+  ["Invoice 50 receipts 49 credits 2", "excess"],
+  ["Debit 1.001 credit 1", "invalid"],
+  ["Sales 200 profit 50 extra 20", "invalid"],
+  ["Sales 200 profit minus 10", "invalid"],
+  ["Wasuli 200 credit 10 invoice 1000", "invoice"],
+  ["سپلائر کا بل ادا کیا", "method"],
+  ["Cash against supplier invoice received", "review"],
+])
+  assert.equal(interpret(q)?.code, expected, q);
+assert.equal(interpret("Our net profit last month"), undefined);
+assert.equal(interpret("Customer paid invoice")?.next, "receipt");
+assert.equal(interpret("bank", "roman", "receipt")?.voucher, "BRV");
+assert.equal(interpret("bank or cash", "en", "receipt")?.voucher, undefined);
+assert.equal(interpret("cash", "en")?.voucher, undefined);
+assert.equal(interpret("Net sales 1200 net profit -7.56")?.value, "-0.63%");
+assert.equal(interpret("دو ہزار کی بجلی")?.code, "electricity");
+assert.equal(
+  interpret("Debit 123 credit 23", "roman")?.text.startsWith("Journal ka farq"),
+  true,
+);
 const route: Route = {
   mode: "auto",
   subject: "profit",
