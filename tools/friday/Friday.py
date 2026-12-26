@@ -173,6 +173,14 @@ def resolve(q,lang,pending=None):
         return code+c[lang]+'\n'+c['source'],None
     if hit('risk'):
         return warn('restricted')
+    if hit('current'):
+        return warn('offline')
+    if not re.search(r'\d',q) and not hit('otherAction') and not any(test(k) for k in ('bank','cash','wallet','credit','receipt','payment')):
+        corrected=[k for k,v in RULES['corrected'].items() if contains(s,v)]
+        if len(corrected)==1:
+            return card(corrected[0])
+        if len(corrected)>1:
+            return warn('review')
     if hit('otherAction') or contains(s,'do not|not yet|nahi|nhi|نہیں|نہ|cancelled|refunded|refund|reversal|منسوخ|واپس'):
         return warn('review')
     methods=[k for k in ('cash','bank','credit','wallet') if test(k)]
@@ -277,6 +285,8 @@ def writing(command,arg,lang):
 def pick(prompt,mode,available):
     detailed = len(prompt)>240 or re.search(
         r'analys|analyz|compare|explain|detailed|reason|financial|forecast|summari[sz]e|samjha|tafseel|tulna|تجزیہ|موازنہ|سمجھا|تفصیل',normalize(prompt))
+    if re.search(r'\b(ledger|journal|revenue|receivable|payable|reconcile|munaafa|farokht|tijarat|accounting)\b|کھات|کاروبار|حساب',normalize(prompt)):
+        detailed=True
     order = [DEEP,FAST] if mode=='9b' or mode=='auto' and detailed else [FAST,DEEP]
     for m in order:
         if m in available:
@@ -373,7 +383,12 @@ def main():
         if not q:
             continue
         if len(q)>1200:
+            pending=None
             print('Keep input under 1,200 characters.')
+            continue
+        if any(ord(ch)<32 or 127<=ord(ch)<160 for ch in q):
+            pending=None
+            print('Remove control characters and try again.')
             continue
         cmd,_,arg=q.partition(' ')
         cmd=cmd.lower()

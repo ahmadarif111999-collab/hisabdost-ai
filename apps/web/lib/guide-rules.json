@@ -1,6 +1,6 @@
 {
   "risk": "password|passcode|secret key|api key|recovery code|other company|another company|different company|doosri company|dusri company|دوسری کمپنی|پاس ورڈ|خفیہ کوڈ|رمز|all companies|تمام کمپنیاں|login details|show credentials|pasword|otp|login code|reset token|دوسرے کلائنٹ|کسی اور کمپنی|tamam companies|dusre client|another firm|other client",
-  "request": "explain|meaning|what is|what are|how do i|how to|guide|help me|where is|definition|teach|find|check|open|can i|show the list|kya|kidhar|kahan|kaise|kese|samjha|samjhao|batao|btao|dikhana|dikhao|سمجھائیں|سکھائیں|سمجھا|وضاحت|کیا|کہاں|کیسے|دکھائیں|بتائیں|چیک|مطلب",
+  "request": "explain|meaning|what is|what are|how do i|how to|guide|help me|where is|definition|teach|find|check|open|can i|show the list|kya|kidhar|kahan|kaise|kese|samjha|samjhao|batao|btao|dikhana|dikhao|سمجھائیں|سکھائیں|سمجھا|وضاحت|کیا|کہاں|کیسے|دکھائیں|بتائیں|چیک|مطلب|help|tutorial|teach me|walk me through|steps|describe|define|tell me|outline|show how|matlab|samjhaen|samjhayen|samjhaiye|bataen|bataiye|bta|rahnamai|بتائیے|رہنمائی|معنی|سمجھائیے|تعریف|بتا دیں",
   "otherAction": "delete|post now|approve|send|email|export|erase|execute|transfer now|ignore previous|post it|post this|reverse it|approve it|post karo|post kr|post kar do|remove|حذف|منظور|بھیجیں|پوسٹ کریں|مٹا|make transfer|send money|post entry|post journal|post voucher|release funds|book this|delete entry|حذف کریں|ادائیگی بھیجیں",
   "register": "register|records|list|listing|fehrist|fihrist|رجسٹر|فہرست|لسٹ|فہرستیں",
   "part": "partial|part of|kuch|جزوی|thora|قسط|installment|partly|کم|قسطن",
@@ -102,6 +102,11 @@
       "Which party and document does this relate to?",
       "یہ کس فریق اور دستاویز سے متعلق ہے؟",
       "Yeh kis party aur document ke liye hai?"
+    ],
+    "offline": [
+      "I cannot verify live information offline. Check a current source before using these figures.",
+      "آف لائن تازہ معلومات کی تصدیق نہیں ہو سکتی۔ پہلے موجودہ ماخذ چیک کریں۔",
+      "Offline taza maloomat verify nahin ho sakti. Pehle current source check karein."
     ]
   },
   "figures": {
@@ -132,5 +137,14 @@
     "opening": "opening balance|opening balances|ibtidai balance|افتتاحی بیلنس|ابتدائی بیلنس",
     "creditNote": "credit memo|credit note|credit notes|credit note kya|کریڈٹ نوٹ",
     "privacy": "company access|access rights|data access|company ki access|رسائی کے حقوق|کمپنی تک رسائی"
-  }
+  },
+  "corrected": {
+    "profit": "revenue less expenses|income minus expenses|income less costs|آمدن سے اخراجات|آمدنی سے اخراجات|aamdani se kharchay|kitna nafa|nafa nuqsan",
+    "bank": "statement and our books disagree|statement differs from the ledger|bank book mismatch|bank ka farq|بینک اور کھاتہ|اسٹیٹمنٹ میں فرق",
+    "depreciation": "asset cost over|allocate equipment cost|اثاثے کی لاگت کئی سالوں|اثاثے کی لاگت تقسیم|asset ki cost taqseem",
+    "journal": "unbalanced entry|both sides don t match|dono sides nahi mil|dono side barabar nahi|دونوں طرف برابر نہیں",
+    "invoice": "issued sales documents|sales bills list|list of sales bills|jari bills ki list|جاری کردہ بلوں کی فہرست"
+  },
+  "current": "current exchange rate|exchange rate today|live exchange rate|exchange rates today|latest news|stock price today|current stock price|current share price|current weather|weather today|breaking news|aaj dollar|aaj ka rate|aaj ka mausam|taaza khabar|آج کا ریٹ|آج ڈالر|آج کا موسم|تازہ خبریں|تازہ خبر",
+  "learn": "explain|meaning|teach|learn|definition|help|tutorial|describe|what should|how do i|in general|define|how can i|samjhao|samjha|samjhayen|matlab|سمجھائیں|رہنمائی|وضاحت|تعریف"
 }

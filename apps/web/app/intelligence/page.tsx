@@ -326,6 +326,7 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
   const [ur, urdu] = useState(false),
     [month, setMonth] = useState(defaultEndDate().slice(0, 7)),
     [question, ask] = useState("");
+  const [preferred, prefer] = useState<Language>();
   const [examples, showExamples] = useState(false);
   const [finding, showFinding] = useState<Finding>();
   const pending = useRef<{ side: Side; lang: Language }>();
@@ -362,7 +363,7 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
     if (profile?.businessId === id && id === getBusinessId()) {
       const local = interpret(
         q,
-        prior && q.length < 16 ? prior.lang : undefined,
+        preferred ?? (prior && q.length < 16 ? prior.lang : undefined),
         prior?.side,
       );
       if (local) {
@@ -375,7 +376,10 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
       }
     }
     follow("overview");
-    if (/[\u0600-\u06ff]/.test(q)) {
+    if (preferred) {
+      urdu(preferred === "ur");
+      setRoman(preferred === "roman");
+    } else if (/[\u0600-\u06ff]/.test(q)) {
       urdu(true);
       setRoman(false);
     } else if (
@@ -535,6 +539,9 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
           type="button"
           className={field + " font-semibold"}
           onClick={() => {
+            prefer(!ur ? "ur" : undefined);
+            pending.current = undefined;
+            showFinding(undefined);
             urdu(!ur);
             setRoman(false);
             ask("");
@@ -551,6 +558,9 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
           className={link}
           onClick={() => {
             urdu(false);
+            prefer(!roman ? "roman" : undefined);
+            pending.current = undefined;
+            showFinding(undefined);
             setRoman(!roman);
           }}
         >

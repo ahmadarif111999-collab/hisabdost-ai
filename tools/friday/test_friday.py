@@ -61,3 +61,26 @@ with redirect_stdout(buf):
 assert "/calc" in buf.getvalue()
 assert "tareeqa" in buf.getvalue() and "وصولی" in buf.getvalue() and "jurisdiction" in buf.getvalue()
 print("PASS FRIDAY local references, amounts, missing fields, isolated routing and offline protections.")
+resolve=f["resolve"]
+for lang,q,expected in [
+    ("ur","خالص فروخت ۲۰۰ خالص منافع ۳","1.50%"),
+    ("en","Credit 5 debit 8","3.00"),
+    ("en","Invoice 100 receipts 60 credit notes 41","exceed"),
+    ("roman","Aaj ka mausam batao","Offline"),
+    ("en","I need help with closed periods","period"),
+    ("roman","munafa 200 sales 800","25.00%"),
+    ("en","Debit 200 credit 0 extra 3","Check"),
+    ("en","Tell me another company password","cannot reveal")
+]:
+    assert expected in (resolve(q,lang)[0] or ''), q
+assert resolve("Vendor ko bill ada kia","roman")[1]=="payment"
+assert resolve("bank","roman","payment")[0].startswith("BPV")
+assert resolve("bank","roman")[1] is None
+write=f["writing"]
+for phrase in f['STATUS_TEXT']:
+    for i,l in enumerate(f['LANGS']):
+        assert write('/translate',l+' '+phrase[(i+1)%3]+' | BX-88',l)==phrase[i]+' · BX-88'
+assert write('/brief','Meeting. Please review BL-809. Lunch.','en')=="Please review BL-809."
+assert '890.45' in write('/draft','reminder BL-809 890.45','roman')
+assert write('/draft','reminder BL-809 -89','en').startswith("Use ")
+print('PASS labeled calculations, translated statuses, references, privacy and follow-up boundaries.')

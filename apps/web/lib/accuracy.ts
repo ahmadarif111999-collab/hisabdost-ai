@@ -135,7 +135,20 @@ export function interpret(
     return { code: id, lang, text: card[lang], source: card.source, voucher };
   };
   if (has(rules.risk)) return warn("restricted");
+  if (has(rules.current)) return warn("offline");
   if (has(rules.otherAction)) return warn("review");
+  if (
+    !/\d/.test(raw) &&
+    !f.methods.length &&
+    !f.has("payment") &&
+    !f.has("receipt")
+  ) {
+    const corrected = Object.entries(rules.corrected).filter(([, terms]) =>
+      has(terms),
+    );
+    if (corrected.length === 1) return answer(corrected[0][0]);
+    if (corrected.length > 1) return warn("review");
+  }
   if (
     has(
       "do not|not yet|nahi|nhi|نہیں|نہ|cancelled|refunded|refund|reversal|منسوخ|واپس",
@@ -178,7 +191,14 @@ export function interpret(
   if ((f.bill || f.has("invoice")) && has(rules.register) && !paid && !received)
     return answer("invoice");
   if (has(rules.askBalance) && !/\d/.test(raw)) return answer("journal");
-  if (has(rules.report) && !specific && !paid && !received && !f.expense.length)
+  if (
+    has(rules.report) &&
+    !has(rules.learn) &&
+    !specific &&
+    !paid &&
+    !received &&
+    !f.expense.length
+  )
     return;
   if (f.has("profit"))
     return /\d/.test(raw)
