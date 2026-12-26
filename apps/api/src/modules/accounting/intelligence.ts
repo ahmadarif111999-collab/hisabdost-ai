@@ -1,5 +1,7 @@
+import { createHmac } from "node:crypto";
 import {
   BadRequestException,
+  ForbiddenException,
   Body,
   Controller,
   Header,
@@ -148,6 +150,31 @@ export class IntelligenceService {
       advice: { ...context, available: false, source: "local" },
     };
   }
+  // Local encrypted preferences only. Never receive notes, selections or prompts here.
+  async deviceKey(userId: string, businessId: string) {
+    const { organizationId } = await this.reports.access(userId, businessId);
+    const partner = await this.db.organizationMember.findFirst({
+      where: { organizationId, userId, role: "FIRM_PARTNER", status: "active" },
+      select: { id: true },
+    });
+    const secret = process.env.JWT_SECRET;
+    if (!partner || !secret)
+      throw new ForbiddenException("Partner access required.");
+    const derive = (purpose: string) =>
+      createHmac("sha256", secret)
+        .update(
+          JSON.stringify([
+            "hisabdost/device-preference/v1",
+            purpose,
+            organizationId,
+            businessId,
+            userId,
+            partner.id,
+          ]),
+        )
+        .digest("base64");
+    return { businessId, slot: derive("slot"), material: derive("key") };
+  }
   async guide(
     userId: string,
     businessId: string,
@@ -164,6 +191,11 @@ export class IntelligenceService {
 @UseGuards(JwtAuthGuard)
 export class IntelligenceController {
   constructor(private service: IntelligenceService) {}
+  @Post("device-key")
+  @Header("Cache-Control", "private, no-store")
+  deviceKey(@CurrentUser() user: RequestUser, @Param("businessId") id: string) {
+    return this.service.deviceKey(user.sub, id);
+  }
   @Post("provider")
   @Header("Cache-Control", "private, no-store")
   provider(@CurrentUser() user: RequestUser, @Param("businessId") id: string) {

@@ -104,6 +104,9 @@ jobs:
       - name: Verify local device guidance
         run: pnpm --filter @pakbooks/api exec tsx ../web/tests/local-guide.ts
 
+      - name: Verify offline accounting and model selection
+        run: pnpm --filter @pakbooks/api exec tsx ../web/tests/accounting-local.ts
+
       - name: Build frontend
         run: pnpm --filter @pakbooks/web build
 

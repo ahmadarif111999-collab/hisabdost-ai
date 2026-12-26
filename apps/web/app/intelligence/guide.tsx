@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { localGuide } from "@/lib/local-guide";
+import { localGuide, type PreferenceMode } from "@/lib/local-guide";
 import { api, getBusinessId } from "@/lib/api";
 
 type Mode = "builtin" | "cloudflare" | "ollama";
@@ -112,9 +112,9 @@ export function Provider({
             </p>
           )}
           <p className="mt-2">
-            Install qwen3.5:4b locally. Existing qwen3:4b installations also
-            work. Allow this site only on port 11434 and disable cloud features.
-            No cloud fallback.
+            Install Qwen3.5 4B for everyday help and optionally 9B Q4_K_M for
+            detailed reviews. Keep cloud features off and allow only this site
+            on port 11434. Model selection stays on this device.
           </p>
           {error && (
             <p role="alert">
@@ -150,6 +150,7 @@ export function Explain({
 }) {
   const [text, show] = useState(""),
     [localModel, setLocalModel] = useState(""),
+    [preference, choose] = useState<PreferenceMode>("auto"),
     [pending, busy] = useState(false),
     [failed, fail] = useState(false);
   const ctrl = useRef<AbortController | null>(null);
@@ -182,7 +183,12 @@ export function Explain({
         throw Error();
       let tip = r.tip;
       if (mode === "ollama" && r.messages) {
-        const result = await localGuide(r.messages, c.signal);
+        const result = await localGuide(r.messages, c.signal, fetch, {
+          mode: preference,
+          subject,
+          style,
+          language,
+        });
         tip = result.tip;
         if (!c.signal.aborted) setLocalModel(result.model);
       }
@@ -199,6 +205,26 @@ export function Explain({
     <aside className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <strong>{names[mode]}</strong>
+        {mode === "ollama" && (
+          <label className="text-xs">
+            Local model{" "}
+            <select
+              className="rounded border border-emerald-300 bg-white px-2 py-2"
+              disabled={pending}
+              value={preference}
+              onChange={(e) => {
+                choose(e.target.value as PreferenceMode);
+                show("");
+                setLocalModel("");
+                fail(false);
+              }}
+            >
+              <option value="auto">Auto · 4B or 9B</option>
+              <option value="fast">Fast · 4B</option>
+              <option value="deep">Prefer 9B</option>
+            </select>
+          </label>
+        )}
         {(["explain", "next", "example"] as const).map((key, i) => (
           <button
             type="button"
@@ -219,6 +245,12 @@ export function Explain({
           </button>
         ))}
       </div>
+      {mode === "ollama" && (
+        <p className="mt-2 text-xs text-emerald-900">
+          Auto prefers 9B for analysis and examples, 4B for routine topics. A
+          missing model can fall back to another installed local model.
+        </p>
+      )}
       <div role="status" className="mt-2 text-xs">
         {pending ? (
           "Preparing guidance…"

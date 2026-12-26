@@ -1,0 +1,56 @@
+"""Offline checks with no connection to a server or access to ERP data."""
+import io
+import runpy
+from contextlib import redirect_stdout
+from pathlib import Path
+
+f = runpy.run_path(str(Path(__file__).with_name("Friday.py")))
+guide, classify, calc, pick = [f[k] for k in ("retrieve","policy","calculate","pick")]
+for phrase, topic in [
+    ("wasooli", "receipt"), ("بجلی", "electricity"), ("supplier payment", "payment"),
+    ("stock", "purchase"), ("FBR", "tax"), ("munafa", "profit"),
+    ("depreciation","depreciation"), ("کرایہ","rent")]:
+    assert guide(phrase)[0]["id"]==topic, phrase
+for phrase, topic in [
+    ("Customer ne invoice clear ki", "clarify"),
+    ("گاہک نے بل ادا کیا","clarify"),
+    ("Supplier ko bank se purana bill dia","payment"),
+    ("Bank aur cash se supplier ka bill dia","clarify"),
+    ("Customer se invoice ka cash mila","receipt"),
+    ("پیشگی رقم وصول کی","advance"),
+    ("invoice register kidhar hai","invoice"),
+    ("sales tax", "salesTax")]:
+    assert classify(phrase)==topic,phrase
+for command, result in [
+    ("invoice 12,000 4750 750","6,500.00"),("margin 80000 20000","25.00%"),
+    ("margin 32 1","3.13%"),("cash 18750 1950 3450","17,250.00"),
+    ("balance ۱۰٬۰۰۰ ۹۵۰۰","500.00. Do not post"), ("balance 0.3 0.30","match")]:
+    assert result in calc(command),command
+for command in ["cash 1 2", "invoice 100 101 0","margin 0 0", "balance -100 -100","invoice 1e4 0 0","cash NaN 0 0"]:
+    try:
+        calc(command)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(command)
+a,b=f["FAST"],f["DEEP"]
+assert pick('Hello','auto',[a,b])==a
+assert pick('Explain the difference','auto',[a,b])==b
+assert pick('compare','auto',[a])==a
+assert pick('Hello','9b',[b])==b
+try:
+    pick("Hello","auto",["someone:cloud"])
+except RuntimeError:
+    pass
+else:
+    raise AssertionError("External model")
+def offline(*args):
+    raise AssertionError("No model invocation permitted")
+f['chat'].__globals__["request"]=offline
+buf=io.StringIO()
+with redirect_stdout(buf):
+    f['chat']("Customer ne invoice clear ki",[],"auto","roman")
+    f['chat']("گاہک سے پرانی انوائس کی رقم نقد وصول کی",[],"auto","ur")
+    f['chat']("What is the GST rate?",[],"auto","en")
+assert "tareeqa" in buf.getvalue() and "وصولی" in buf.getvalue() and "jurisdiction" in buf.getvalue()
+print("PASS FRIDAY local references, amounts, missing fields, isolated routing and offline protections.")

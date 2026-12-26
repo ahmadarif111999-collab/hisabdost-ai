@@ -1,0 +1,355 @@
+[
+  {
+    "id": "receipt",
+    "title": "Customer receipts",
+    "terms": [
+      "receipt",
+      "receivable",
+      "customer paid",
+      "wasooli",
+      "wasool",
+      "wusooli",
+      "wusool",
+      "baqi",
+      "baqaya",
+      "baki",
+      "baaki",
+      "customer se",
+      "گاہک سے",
+      "وصولی",
+      "وصول",
+      "بقایا",
+      "رسید"
+    ],
+    "en": "For payment on an existing invoice, debit the receiving cash or bank account and credit customer receivables. Match the receipt to that invoice. Never book the sale twice.",
+    "ur": "درج شدہ انوائس کی وصولی پر نقد یا بینک ڈیبٹ اور گاہک کا کھاتہ کریڈٹ کریں۔ رسید کو اصل انوائس سے ملائیں۔ فروخت دوبارہ درج نہ کریں۔",
+    "roman": "Purani invoice ki wasooli par cash ya bank debit aur customer receivable credit karein. Receipt ko usi invoice se milayen. Sale dobara na likhein.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "payment",
+    "title": "Supplier payments",
+    "terms": [
+      "payment voucher",
+      "supplier payment",
+      "vendor payment",
+      "supplier ko",
+      "vendor ko",
+      "adaigi",
+      "adaigi voucher",
+      "adayeegi",
+      "payable",
+      "سپلائر",
+      "وینڈر",
+      "ادائیگی"
+    ],
+    "en": "To settle a recorded supplier bill, debit the supplier payable and credit the paying bank or cash account. Match the payment in Treasury. Check discounts and withholding separately.",
+    "ur": "پہلے سے درج بل کی ادائیگی پر سپلائر کا کھاتہ ڈیبٹ اور بینک یا نقد کریڈٹ کریں۔ ادائیگی اصل بل سے ملائیں۔",
+    "roman": "Pehle se darj bill par supplier payable debit aur bank ya cash credit karein. Payment voucher ko asal bill se milayen.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "advance",
+    "title": "Customer advances",
+    "terms": [
+      "advance",
+      "peshgi",
+      "peshagi",
+      "customer deposit",
+      "پیشگی",
+      "ایڈوانس"
+    ],
+    "en": "A customer advance for undelivered goods normally creates a liability. Confirm the contract and record revenue only when the relevant obligation is satisfied. Check the advance before settlement.",
+    "ur": "سامان دینے سے پہلے گاہک کی پیشگی رقم عموماً واجب الادا رقم ہے۔ فروخت درج کرنے سے پہلے معاہدے کی متعلقہ شرط پوری ہونے کی تصدیق کریں۔",
+    "roman": "Delivery se pehle customer ka advance aam tor par liability hai. Revenue se pehle contract ki mutaliqa zimmedari poori hona check karein.",
+    "source": "IFRS 15",
+    "href": "https://www.ifrs.org/issued-standards/list-of-standards/ifrs-15-revenue-from-contracts-with-customers/"
+  },
+  {
+    "id": "sale",
+    "title": "Sales and invoices",
+    "terms": [
+      "sales invoice",
+      "cash sale",
+      "farokht",
+      "farokht ki",
+      "udhaar",
+      "udhar",
+      "bikri",
+      "becha",
+      "فروخت",
+      "ادھار",
+      "بیچا"
+    ],
+    "en": "For a completed sale, debit cash or receivables as appropriate and credit revenue, separating applicable taxes. Use Sales for stock and invoice tracking. Verify delivery first.",
+    "ur": "مکمل فروخت پر نقد یا قابل وصول رقم ڈیبٹ اور آمدنی کریڈٹ کریں۔ ٹیکس الگ رکھیں۔ اسٹاک کے لیے سیلز انوائس استعمال کریں۔",
+    "roman": "Delivery check karein. Mukammal sale par cash ya receivable debit aur revenue credit karein. Tax alag rakhein, stock ke liye sales invoice banayen.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "purchase",
+    "title": "Purchases and inventory",
+    "terms": [
+      "inventory",
+      "supplier bill",
+      "purchase",
+      "purchases",
+      "stock",
+      "kharid",
+      "khareed",
+      "maal",
+      "سامان",
+      "اسٹاک",
+      "مال",
+      "خرید"
+    ],
+    "en": "Use a supplier bill for stock purchases. Check quantities, unit cost and ownership. Compare inventory cost with net realisable value and use the lower amount when applying IAS 2.",
+    "ur": "اسٹاک کی خرید کے لیے سپلائر کا بل استعمال کریں۔ مقدار اور لاگت کی تصدیق کریں۔ لاگت اور خالص قابل حصول قیمت میں سے کم رقم لیں۔",
+    "roman": "Stock ke liye supplier bill banayen. Quantity aur cost check karein. IAS 2 mein cost aur net realisable value mein se kam raqam lein.",
+    "source": "IAS 2",
+    "href": "https://www.ifrs.org/issued-standards/list-of-standards/ias-2-inventories/"
+  },
+  {
+    "id": "rent",
+    "title": "Current rent",
+    "terms": [
+      "rent",
+      "kiraya",
+      "kirayya",
+      "karaya",
+      "kiraaya",
+      "کرایہ",
+      "کرایا"
+    ],
+    "en": "For ordinary current rent paid without a prior accrual, debit rent expense and credit the paying bank or cash account. Check for prepayments or lease accounting first.",
+    "ur": "رواں ماہ کا سادہ کرایہ پہلے درج نہ ہوا ہو تو کرایے کا خرچ ڈیبٹ اور بینک یا نقد کریڈٹ کریں۔ پیشگی ادائیگی الگ دیکھیں۔",
+    "roman": "Agar pehle entry nahi hui to is mahinay ka rent expense debit aur bank ya cash credit karein. Advance ya lease alag check karein.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "electricity",
+    "title": "Electricity bills",
+    "terms": [
+      "power bill",
+      "bijli",
+      "bijlee",
+      "bijlii",
+      "electricity",
+      "بجلی"
+    ],
+    "en": "Check the service period, meter and cost centre. If the bill is already recorded, settle the payable. Otherwise review the expense and any tax lines.",
+    "ur": "مدت، میٹر اور شعبہ دیکھیں۔ اگر بل درج ہے تو واجب الادا رقم صاف کریں۔ ورنہ خرچ اور ٹیکس چیک کریں۔",
+    "roman": "Meter, mahina aur cost centre check karein. Darj bill ka payable clear karein. Naye bill par kharcha aur tax check karein.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "expenses",
+    "title": "Fuel and connectivity",
+    "terms": [
+      "fuel",
+      "diesel",
+      "petrol",
+      "patrol",
+      "internet",
+      "broadband",
+      "kharcha",
+      "kharchay",
+      "kharch",
+      "expenses",
+      "پیٹرول",
+      "پٹرول",
+      "ڈیزل",
+      "انٹرنیٹ",
+      "خرچہ",
+      "اخراجات"
+    ],
+    "en": "Check the service or fuel receipt, the expense account and the department receiving the benefit. For a paid current expense, debit the expense and credit the funding account. Check tax and accruals separately.",
+    "ur": "رسید، خرچ کا کھاتہ اور متعلقہ شعبہ دیکھیں۔ موجودہ ادا شدہ خرچ ڈیبٹ اور ادائیگی کا کھاتہ کریڈٹ کریں۔",
+    "roman": "Receipt, kharchay ka khata aur mutaliqa department dekhein. Maujooda ada shuda kharcha debit aur payment account credit karein.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "journal",
+    "title": "Balanced journal",
+    "terms": [
+      "journal",
+      "journal voucher",
+      "jv",
+      "debit",
+      "credit",
+      "difference",
+      "farq",
+      "balanced",
+      "unbalanced",
+      "جرنل",
+      "ڈیبٹ",
+      "کریڈٹ",
+      "فرق"
+    ],
+    "en": "Compare total debits and credits. If they differ, stop and investigate the source documents. Never add an unsupported balancing line. Matching totals alone cannot establish correctness.",
+    "ur": "ڈیبٹ اور کریڈٹ برابر نہ ہوں تو اندراج روک دیں۔ اصل دستاویز سے فرق تلاش کریں۔ فرضی رقم لگا کر بیلنس نہ کریں۔",
+    "roman": "Debit aur credit barabar na hon to entry rok dein. Asal documents se farq dhoondein. Farzi balancing entry na dalain.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "profit",
+    "title": "Profit and margin",
+    "terms": [
+      "net profit",
+      "profit",
+      "margin",
+      "loss",
+      "munafa",
+      "munaafa",
+      "munafah",
+      "nuqsan",
+      "nuksan",
+      "kamai",
+      "منافع",
+      "نقصان",
+      "آمدنی",
+      "شرح"
+    ],
+    "en": "Compare posted income and expenses over equivalent periods. Net margin is net profit divided by net sales, expressed as a percentage. With no sales the margin is undefined.",
+    "ur": "ایک جیسی مدت کی آمدنی اور خرچ کا موازنہ کریں۔ خالص منافع کو خالص فروخت پر تقسیم کر کے فیصد نکالیں۔ فروخت صفر ہو تو شرح متعین نہیں ہوتی۔",
+    "roman": "Barabar muddat ki income aur kharchay milayen. Net profit ko net sales se divide karke percentage nikalein. Sales zero hon to margin nahi nikalta.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "overdue",
+    "title": "Overdue invoices",
+    "terms": [
+      "overdue",
+      "ageing",
+      "aging",
+      "60 days",
+      "saath din",
+      "bakaya",
+      "واجب الوصول",
+      "ساٹھ دن"
+    ],
+    "en": "Use the due date. Include only unpaid balances more than sixty days past due, starting on day sixty-one. Keep unknown due dates separate. Check credits and allocations first.",
+    "ur": "آخری تاریخ سے اکسٹھویں دن یا بعد کی صرف غیر ادا شدہ رقم لیں۔ نامعلوم تاریخیں الگ رکھیں۔",
+    "roman": "Due date ke baad iksathwein din se sirf unpaid balance lein. Jis bill ki due date nahi woh alag rakhein.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "bank",
+    "title": "Bank reconciliation",
+    "terms": [
+      "reconcile",
+      "reconciliation",
+      "bank statement",
+      "bank milan",
+      "bank milaan",
+      "بینک اسٹیٹمنٹ",
+      "مفاہمت"
+    ],
+    "en": "Compare the bank statement and ledger as of the same date. Separate outstanding payments and deposits in transit. Investigate unmatched fees before recording them and retain the evidence.",
+    "ur": "ایک ہی تاریخ کا بینک اسٹیٹمنٹ اور لیجر ملائیں۔ زیر التوا ادائیگیاں اور جمع رقوم الگ رکھیں۔ فیس درج کرنے سے پہلے تصدیق کریں۔",
+    "roman": "Aik tareekh ka bank statement aur ledger milayen. Pending payments aur deposits alag rakhein. Fees ki entry se pehle saboot dekhein.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "depreciation",
+    "title": "Depreciation",
+    "terms": [
+      "depreciation",
+      "farsoodgi",
+      "farsudgi",
+      "asset register",
+      "فرسودگی",
+      "اثاثہ"
+    ],
+    "en": "Confirm the asset is available for use. For straight-line depreciation allocate cost less residual value over useful life. Review the schedule before debiting expense and crediting accumulated depreciation.",
+    "ur": "اثاثہ قابل استعمال ہونے کی تاریخ چیک کریں۔ لاگت میں سے آخری متوقع قیمت نکال کر مدتِ استعمال پر تقسیم کریں۔",
+    "roman": "Asset ke istemal ki tareekh check karein. Straight line mein cost se residual value minus kar ke useful life par divide karein.",
+    "source": "IAS 16",
+    "href": "https://www.ifrs.org/issued-standards/list-of-standards/ias-16-property-plant-and-equipment/"
+  },
+  {
+    "id": "statements",
+    "title": "Financial statements",
+    "terms": [
+      "financial statements",
+      "balance sheet",
+      "trial balance",
+      "balance sheet kahan",
+      "cash flow",
+      "trial",
+      "میزان",
+      "بیلنس شیٹ",
+      "مالی گوشوارے"
+    ],
+    "en": "Choose the company and period in Reports. Check the trial balance, reconcile control accounts, and tie closing cash to the ledger before reviewing financial statements.",
+    "ur": "رپورٹس میں کمپنی اور مدت چنیں۔ ٹرائل بیلنس، کنٹرول کھاتے اور آخری نقد رقم لیجر سے ملائیں۔",
+    "roman": "Reports mein company aur period chunain. Trial balance, control accounts aur closing cash ledger se milayen.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "invoice",
+    "title": "Invoice register",
+    "terms": [
+      "invoice",
+      "invoices",
+      "invoice register",
+      "invoice list",
+      "bills list",
+      "انوائس",
+      "انوائسز",
+      "رجسٹر"
+    ],
+    "en": "Open Sales and the invoice register. Check the customer, due date, original total, credit notes and allocated receipts. The balance is the remaining open amount.",
+    "ur": "سیلز میں انوائس رجسٹر کھولیں۔ گاہک، تاریخ، اصل رقم، کریڈٹ نوٹ اور وصولیاں دیکھیں۔",
+    "roman": "Sales mein invoice register kholein. Customer, due date, asal raqam, credit notes aur wasooli dekhein.",
+    "source": "HisabDost · Accounting guide",
+    "href": ""
+  },
+  {
+    "id": "tax",
+    "title": "Pakistan withholding",
+    "terms": [
+      "tax",
+      "withholding",
+      "wht",
+      "fbr",
+      "income tax",
+      "katoti",
+      "katoati",
+      "ٹیکس",
+      "کٹوتی"
+    ],
+    "en": "Identify the payment date, payment category and recipient status. Check the FBR Tax Year 2027 card updated 30 June 2026 and later amendments with a reviewer. This guide does not determine a rate.",
+    "ur": "تاریخ، ادائیگی کی مد اور وصول کنندہ کی حیثیت چیک کریں۔ ٹیکس سال ۲۰۲۷ کا ایف بی آر کارڈ اور تازہ ترامیم ماہر سے ملائیں۔",
+    "roman": "Tareekh, payment ki qisam aur recipient status dekhein. FBR Tax Year 2027 card aur baad ki tabdeeliyan tax reviewer se check karein.",
+    "source": "FBR · TY 2027 · 30 June 2026",
+    "href": "https://www.fbr.gov.pk/withholding-tax-rate-card/174298/174301"
+  },
+  {
+    "id": "salesTax",
+    "title": "Pakistan sales tax",
+    "terms": [
+      "sales tax",
+      "gst",
+      "input tax",
+      "output tax",
+      "سیلز ٹیکس"
+    ],
+    "en": "Verify the jurisdiction, item or service, supply date and registration details. Review the applicable federal or provincial law and notifications for that date. Obtain a tax review before posting.",
+    "ur": "صوبہ، اشیا یا سروس، تاریخ اور رجسٹریشن دیکھیں۔ متعلقہ قانون اور نوٹیفکیشن کی تصدیق کے بعد ٹیکس کا جائزہ لیں۔",
+    "roman": "Jurisdiction, item ya service, date aur registration check karein. Mutaliqa qanoon aur notifications dekh kar tax review karwayen.",
+    "source": "FBR legislation · checked 26 Dec 2026",
+    "href": "https://www.fbr.gov.pk/laws"
+  }
+]
