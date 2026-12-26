@@ -1,4 +1,35 @@
-const localModels = ["qwen3.5:4b", "qwen3:4b"] as const;
+import { library, type Language } from "./local-accounting";
+export type PreferenceMode = "auto" | "fast" | "deep";
+const fast = "qwen3.5:4b",
+  deep = "qwen3.5:9b-q4_K_M",
+  legacy = "qwen3:4b";
+export type Route = {
+  mode: PreferenceMode;
+  subject: string;
+  language: Language;
+  style: string;
+};
+export function routeModels(route?: Route) {
+  const complex =
+    !!route &&
+    ([
+      "profit",
+      "margin",
+      "controls",
+      "audit",
+      "trend",
+      "liquidity",
+      "working",
+      "close",
+      "accrual",
+      "depreciation",
+    ].includes(route.subject) ||
+      route.style === "example");
+  if (route?.mode === "deep" || (route?.mode === "auto" && complex))
+    return [deep, fast, legacy];
+  return route?.mode === "auto" ? [fast, deep, legacy] : [fast, legacy];
+}
+
 type Message = { role: string; content: string };
 
 // The device, model names and endpoint are fixed. Never pass a browser token,
@@ -7,8 +38,27 @@ export async function localGuide(
   messages: Message[],
   signal: AbortSignal,
   send: typeof fetch = fetch,
+  route?: Route,
 ) {
-  for (const model of localModels) {
+  const card = library.find((c) => c.id === route?.subject);
+  const context =
+    card && route && !card.id.toLowerCase().includes("tax")
+      ? card[route.language]
+      : undefined;
+  const requestMessages = context
+    ? messages.map((m) =>
+        m.role === "system"
+          ? {
+              ...m,
+              content:
+                m.content +
+                " Use only this general reference for the accounting treatment. " +
+                context,
+            }
+          : m,
+      )
+    : messages;
+  for (const model of routeModels(route)) {
     const result = await send("http://127.0.0.1:11434/api/chat", {
       method: "POST",
       redirect: "error",
@@ -19,13 +69,18 @@ export async function localGuide(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         model,
-        messages,
+        messages: requestMessages,
+        keep_alive: "3m",
         stream: false,
         think: false,
-        options: { temperature: 0.2, num_ctx: 4096, num_predict: 240 },
+        options: {
+          temperature: 0,
+          num_ctx: route ? 2048 : 4096,
+          num_predict: 240,
+        },
       }),
     });
-    // Older company devices may have only the original Qwen 3 model.
+    // Missing local models are the only reason to try another fixed model.
     if (result.status === 404) continue;
     if (!result.ok) break;
     const body = await result.json();

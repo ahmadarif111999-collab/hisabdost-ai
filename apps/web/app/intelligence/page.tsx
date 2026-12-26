@@ -1,4 +1,6 @@
 "use client";
+import { LocalReference } from "@/components/LocalReference";
+import { scan } from "@/lib/local-accounting";
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -354,6 +356,7 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
       urdu(true);
       setRoman(false);
     } else if (
+      scan(q).language === "roman" ||
       /\b(kaise|kyun|kyu|kitna|munafa|maal|kharcha|kahan|aamdani|pichlay|munaafa|kiraya|kharchay|kya|batao|hua|hai)\b/.test(
         q,
       )
@@ -386,7 +389,12 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
     }
     if (/anomal|unusual|outlier|بے قاعد|غیر معمولی/.test(q))
       return run("close");
-    if (/munaafa|kamai/.test(q)) return run("profit");
+    if (
+      (scan(q).has("profit") || /\bkamai\b/.test(q)) &&
+      !scan(q).has("tax") &&
+      !/gross|margin|مارجن/.test(q)
+    )
+      return run("profit");
     if (
       /^((and )?last month|previous month|pichla mahina|پچھلا مہینہ)[?.؟ ]*$/.test(
         q,
@@ -621,6 +629,7 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
         </div>
         <Provider id={id} onChange={setProfile} />
       </section>
+      {profile && <LocalReference language={language} />}
       {lesson && (
         <>
           <LessonCard topic={lesson} language={language} />

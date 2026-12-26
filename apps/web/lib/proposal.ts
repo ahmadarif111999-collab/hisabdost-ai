@@ -1,3 +1,4 @@
+import { normalize, expandAmount, scan } from "./local-accounting";
 // Suggestions are untrusted input. The journal endpoint is the only writer.
 type Choice = { id: string; name: string; code: string | null };
 type Chart = {
@@ -16,15 +17,6 @@ type Hint = {
   amount?: number;
   requiresAccountantReview?: boolean;
 };
-const normalize = (s: string) =>
-  s
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[۰-۹٠-٩]/g, (c) => String(c.charCodeAt(0) % 16))
-    .replace(/٫/g, ".")
-    .replace(/٬/g, ",")
-    .replace(/\s+/g, " ")
-    .trim();
 const words = (s: string) =>
   " " +
   normalize(s)
@@ -37,8 +29,31 @@ export function propose(
   today: string,
   hint?: Hint,
 ) {
-  const text = normalize(message),
-    source = words(text);
+  const raw = normalize(message);
+  const text = expandAmount(raw),
+    source = words(raw);
+  const facts = scan(raw);
+  if (facts.has("advance") || facts.possibleDeposit)
+    throw Error(
+      "Review the advance separately. Do not treat it as a sale or invoice settlement.",
+    );
+  if (
+    facts.has("tax") ||
+    facts.has("exception") ||
+    /[%٪()−]|\b(?:less|plus|except|minus|instead|partial|partly|reversed|unless|accrued|unpaid|outstanding rent|payable rent)\b|بقایا کرایہ|منسوخ|جزوی|غیر ادا/iu.test(
+      text,
+    )
+  )
+    throw Error(
+      "Use the original document or accountant review for tax, adjustments or exceptions.",
+    );
+  if (facts.settlement && (facts.bill || facts.has("outstanding"))) {
+    if (facts.methods.length !== 1 || facts.methods[0] === "credit")
+      throw Error("Confirm one payment method before matching the invoice.");
+    throw Error(
+      "Match the open invoice with a receipt or payment voucher. Do not record the same sale or purchase twice.",
+    );
+  }
   const has = (...terms: string[]) =>
     terms.some((t) => source.includes(words(t)));
   const matches = (items: Choice[]) =>
@@ -51,6 +66,10 @@ export function propose(
   const customers = matches(chart.customers),
     vendors = matches(chart.vendors);
   const warn: string[] = [];
+  if (raw !== text)
+    warn.push(
+      "Expanded amount units. Confirm the full value against the document.",
+    );
   if (centres.length > 1)
     warn.push("Several cost centres match. Select the centre manually.");
   const dates = text.match(/\b\d{4}-\d{2}-\d{2}\b/g) || [];
@@ -94,6 +113,10 @@ export function propose(
       "Use manual entry for exceptions, adjustments or cancellations.",
     );
   const amountText = text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ");
+  if (facts.bill && !facts.expense.length)
+    throw Error(
+      "Use the original invoice or supplier bill to review this item.",
+    );
   const amounts = [
     ...amountText.matchAll(
       /(?<![\p{L}\p{N}.,+-])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?![\p{L}\p{N}]|[.,]\d)/gu,
@@ -101,8 +124,15 @@ export function propose(
   ];
   if (
     amounts.length !== 1 ||
+    (amountText.match(/(?<![\p{L}\p{N}])\d+(?:[.,]\d+)*/gu) || []).length !==
+      1 ||
+    /\b(hundred|sau|hazaar|karor|crores?|million|billion|lacs?|lakhs?|thousands?|rs\.\d+|[0-9]+[km])\b|سو |کروڑ|ہزار|لاکھ|[\d]\s*[.,]\s+[\d]/iu.test(
+      amountText,
+    ) ||
     /\d{1,2},\d{1,2}(?!\d)|\d\.\d{3}|[−+-]\s*\d/.test(amountText) ||
-    has("lakh", "lac", "crore", "thousand", "ہزار", "لاکھ", "hazar")
+    /\b(lakh|lac|hazar|hazaar|crore|thousand|five|ten|hundred|fifty|half|sau|paise|pachaas|pachas)\b|ہزار|لاکھ|کروڑ|پچاس/iu.test(
+      amountText,
+    )
   )
     throw Error(
       "Enter one positive amount in digits, for example 2,500.00. Draft separate entries for multiple amounts.",
@@ -132,44 +162,20 @@ export function propose(
       "Use the original invoice, bill or review workflow for this request.",
     );
   const intents = [
-    ["electricity", has("bijli", "electricity", "بجلی")],
-    ["fuel", has("fuel", "petrol", "diesel", "پیٹرول", "پٹرول", "ڈیزل")],
-    ["internet", has("internet", "broadband", "انٹرنیٹ")],
-    [
-      "rent",
-      has("rent", "kiraya", "kiraya diya", "کرایہ", "کرایہ دیا", "kiraya ada"),
-    ],
-    [
-      "sale",
-      has("sale", "sales", "bikri", "farokht", "فروخت", "بیچا", "آمدنی"),
-    ],
-    [
-      "purchase",
-      has("purchase", "stock", "maal", "kharida", "خرید", "خریدا", "مال"),
-    ],
+    ["electricity", facts.has("electricity")],
+    ["fuel", facts.has("fuel")],
+    ["internet", facts.has("internet")],
+    ["rent", facts.has("rent")],
+    ["sale", facts.has("sale")],
+    ["purchase", facts.has("purchase")],
     [
       "receive",
-      has(
-        "received",
-        "receipt",
-        "wasool",
-        "mila",
-        "وصول",
-        "ملے",
-        "payment cash di",
-      ),
+      facts.has("receipt") ||
+        (facts.has("customer") && has("paid", "ادا", "diya", "dia")),
     ],
     [
       "pay",
-      has(
-        "pay supplier",
-        "supplier ko",
-        "vendor ko",
-        "ادائیگی",
-        "paid supplier",
-      ) ||
-        ((vendors.length || has("supplier", "vendor", "سپلائر")) &&
-          has("paid", "pay", "dia", "diya", "ادا", "دیا")),
+      (vendors.length > 0 || facts.has("supplier")) && facts.has("payment"),
     ],
   ] as const;
   const choices = intents.filter((i) => i[1]);
@@ -189,20 +195,25 @@ export function propose(
     throw Error(
       "Describe one sale, purchase, rent payment, supplier payment or customer receipt.",
     );
-  const methods = [
-    has("bank", "بینک") ? "1010" : "",
-    has("cash", "nakad", "naqd", "نقد", "کیش") ? "1000" : "",
-    has("wallet", "jazzcash", "easypaisa", "والٹ") ? "1020" : "",
-    has("credit", "udhaar", "udhar", "payable", "ادھار") ? "credit" : "",
-  ].filter(Boolean);
+  const methods = facts.methods.map(
+    (m) =>
+      ({ cash: "1000", bank: "1010", wallet: "1020", credit: "credit" })[m],
+  );
   if (
     methods.length !== 1 ||
     (methods[0] === "credit" && ["receive", "pay"].includes(intent))
   )
     throw Error("Specify one payment method, such as cash or bank.");
+  if (intent === "receive" && !customers.length && !facts.has("customer"))
+    throw Error("Confirm the source and purpose of the receipt.");
+  if (
+    (intent === "pay" && customers.length > 0) ||
+    (intent === "receive" && vendors.length > 0)
+  )
+    throw Error("Confirm the counterparty before preparing the entry.");
   const tender = methods[0],
     credit = tender === "credit";
-  if (["fuel", "internet"].includes(intent) && credit)
+  if (["rent", "electricity", "fuel", "internet"].includes(intent) && credit)
     throw Error("Use a supplier bill for an unpaid expense.");
   const accounts = chart.accounts.filter(
     (a) => !a.requiresReview || chart.canPostReviewAccounts,

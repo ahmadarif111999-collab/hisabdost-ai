@@ -1,4 +1,7 @@
 "use client";
+import { LocalReference } from "@/components/LocalReference";
+import { scan, expenseTypes, library } from "@/lib/local-accounting";
+import { ExpenseMemory } from "./expense-memory";
 import Link from "next/link";
 import { useEffect, useState, FormEvent, useRef } from "react";
 import { useWorkspace } from "@/components/AppShell";
@@ -7,6 +10,7 @@ import { Button, Card } from "@/components/Card";
 import { JournalEditor, type Options } from "@/components/JournalEditor";
 import { api, getBusinessId } from "@/lib/api";
 import { Provider, Explain, type ProfileState } from "../intelligence/guide";
+import { Settlement } from "./settlement";
 import { propose } from "@/lib/proposal";
 
 const help: Record<string, [string, string, string]> = {
@@ -61,6 +65,17 @@ function Chat({ id }: { id: string }) {
     [profile, setProfile] = useState<ProfileState>(),
     [locked, setLocked] = useState(false);
   const live = useRef(false);
+  const [edition, bump] = useState(0);
+  const facts = scan(message);
+  const card = library.find((c) => c.id === facts.type);
+  const matchBill =
+    facts.settlement && (facts.bill || facts.has("outstanding"));
+  const prompt =
+    facts.language === "ur"
+      ? "ادائیگی کا ایک طریقہ اور اصل بل کی تصدیق کریں۔"
+      : facts.language === "roman"
+        ? "Payment ka aik tareeqa aur asal bill confirm karein."
+        : "Confirm the original bill and one payment method.";
   useEffect(() => {
     live.current = true;
     const from = new URLSearchParams(location.search).get("from") || "";
@@ -162,6 +177,20 @@ function Chat({ id }: { id: string }) {
                   placeholder="Paid rent 2,500 by bank today"
                 />
               </label>
+              {!draft && message.trim() && (card || matchBill) && (
+                <aside
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm"
+                  aria-label="Local transaction check"
+                >
+                  <strong>{card?.title ?? "Check settlement details"}</strong>
+                  <p dir="auto" className="mt-1 leading-6">
+                    {card?.[facts.language] ?? prompt}
+                  </p>
+                  {matchBill && (
+                    <Settlement key={message} facts={facts} options={opts} />
+                  )}
+                </aside>
+              )}
               {!draft && (
                 <div className="flex flex-wrap gap-2">
                   {[
@@ -226,6 +255,7 @@ function Chat({ id }: { id: string }) {
           </p>
         )}
       </Card>
+      {opts && !draft && <LocalReference language={facts.language} />}
       {opts && draft && (
         <>
           <Card>
@@ -243,6 +273,39 @@ function Chat({ id }: { id: string }) {
                 : "No unique cost centre selected. Choose one on each relevant line."}
             </p>
             <Provider id={id} onChange={setProfile} />
+            {!locked &&
+              profile?.partner &&
+              profile.businessId === id &&
+              expenseTypes.some((t) => t === draft.intent) && (
+                <ExpenseMemory
+                  key={draft.intent}
+                  options={opts}
+                  category={draft.intent}
+                  account={draft.lines[0].accountId}
+                  centre={draft.lines[0].costCentreId}
+                  apply={(v) => {
+                    if (locked || getBusinessId() !== id || !live.current)
+                      return;
+                    setDraft({
+                      ...draft,
+                      lines: draft.lines.map((line, i) => ({
+                        ...line,
+                        accountId: i === 0 ? v.accountId : line.accountId,
+                        costCentreId: v.centreId || line.costCentreId,
+                      })),
+                      warn: [
+                        ...draft.warn.filter(
+                          (t) =>
+                            !t.endsWith("line 1.") &&
+                            !t.startsWith("Saved rule applied"),
+                        ),
+                        "Saved rule applied to this preview. Verify the expense and department.",
+                      ],
+                    });
+                    bump((x) => x + 1);
+                  }}
+                />
+              )}
           </Card>
           <Explain
             config={profile}
@@ -256,13 +319,7 @@ function Chat({ id }: { id: string }) {
                     ? "receipt"
                     : draft.intent
             }
-            language={
-              /[\u0600-\u06ff]/.test(message)
-                ? "ur"
-                : /aaj|kiraya|bikri|bijli|diya/i.test(message)
-                  ? "roman"
-                  : "en"
-            }
+            language={facts.language}
           />
           {draft.warn.map((w) => (
             <p className="text-sm text-amber-900" key={w}>
@@ -270,6 +327,7 @@ function Chat({ id }: { id: string }) {
             </p>
           ))}
           <JournalEditor
+            key={edition}
             businessId={id}
             initial={draft}
             initialOptions={opts}

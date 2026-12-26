@@ -38,7 +38,28 @@ The production-only sensitive setting HD_WORKERS_FREE contains the account ident
 
 ### Local Ollama setup
 
-On a computer approved by the company, install Ollama and download the local qwen3.5:4b model. The browser requests a 4,096-token context and turns off thinking for shorter replies. It tries qwen3:4b only if the local service reports the newer model missing. The answer identifies the model used. Set OLLAMA_HOST to 127.0.0.1:11434, OLLAMA_NO_CLOUD to 1 and OLLAMA_ORIGINS to the exact trusted website origin https://hisabdost-ai-web.vercel.app. Restart Ollama. Never use a wildcard origin, expose the port to the network or open a tunnel. If the browser requests local network permission, allow only the trusted site on the approved device. The browser contacts the loopback chat endpoint directly without ERP credentials or redirects. If local access is blocked or the model is missing, the built-in review remains available. See [Ollama local settings](https://docs.ollama.com/faq) and [the model](https://ollama.com/library/qwen3.5:4b).
+On a computer approved by the company, use the local models qwen3.5:4b and qwen3.5:9b-q4_K_M. The current guide requests a 2,048-token context and disables thinking for shorter replies. Auto prefers 4B for everyday topics and 9B for analysis and examples. Fast selects 4B. Prefer 9B asks for the larger model first. Only a missing-model response permits another installed choice. Legacy qwen3:4b is accepted last for earlier installations. The answer identifies the model used. Set OLLAMA_HOST to 127.0.0.1:11434, OLLAMA_NO_CLOUD to 1 and OLLAMA_ORIGINS to the exact trusted website origin https://hisabdost-ai-web.vercel.app. Restart Ollama. Never use a wildcard origin, expose the port to the network or open a tunnel. If the browser requests local network permission, allow only the trusted site on the approved device. The browser contacts the loopback chat endpoint directly without ERP credentials or redirects. If local access is blocked or the model is missing, the built-in review remains available. See [Ollama local settings](https://docs.ollama.com/faq) and [the model](https://ollama.com/library/qwen3.5:4b).
+
+## Local intelligence · LAI-1 to LAI-8
+
+In Financial Intelligence, a firm partner can open **Company AI settings** and select **Ollama on this device**. That choice applies to the selected company. Each user needs a working local installation on their own computer. Model requests in this mode stay on the device. The hosted ERP still needs its normal connection for login, permissions and accounting data. There is no automatic switch from Ollama to the cloud.
+
+| Stage | Purpose and limits |
+| --- | --- |
+| LAI-1 | Keep 4B and 9B in the same approved model directory. Load one at a time on a 16 GB laptop. |
+| LAI-2 | Evaluate 50 synthetic requests in English, Urdu and Roman Urdu with the same prompts, expected labels, seed and format for both models. Report classification and timing separately from accounting correctness. |
+| LAI-3 | Normalize local number formats, common spellings and Pakistani amount units. Verify every expanded amount against the original document. |
+| LAI-4 | Review a proposal in the journal editor. For an existing bill, choose the party to review open items. The voucher shortcut selects a type only. Recheck the amount, party, date and allocation before approval. Use the calculators for invoice balance, cash movement, net margin and journal differences. |
+| LAI-5 | Open **Accounting library & calculators** in Financial Intelligence or journal assistance. Search offline reference cards and choose the reading language. Verify tax guidance against the applicable date, source and jurisdiction. |
+| LAI-6 | In a supported expense preview, a partner can approve a local rule for fuel, rent, internet or electricity. Choose an eligible expense account, optional cost centre and a short reminder. Avoid personal data and secrets. Applying a rule only changes the draft. Use Forget to remove it. |
+| LAI-7 | Automatic selection works in the ERP guide and the separate FRIDAY text assistant. They share model files and general references. They do not share conversation state, ERP access or rules. |
+| LAI-8 | Use authenticated synthetic companies to verify routing, revocation boundaries, local encryption, explicit review, fallback, exports and unchanged journals. Check public deployments separately with the isolated client demo. |
+
+Rules are encrypted in the browser with AES-GCM. A signed-in partner must retain access to the same company. The API returns scoped key material after an access check on every read, save, apply or removal. A different membership, server secret rotation or clearing browser storage can make old rules unavailable. The selected account and cost centre are checked against company options. A local rule does not train the model or sync to colleagues. Use a trusted browser profile.
+
+### FRIDAY on its own
+
+Run tools/friday/Friday.py with Python 3. On Windows the packaged launcher uses an existing per-user Python 3.13 installation and the two JSON reference files beside the script. General conversation is sent to the computer's loopback Ollama service. Keep company data out of this chat. Use `/guide wasooli`, `/calc invoice 12000 4750 750`, `/lang ur`, `/mode auto`, `/clear` and `/quit`. Local reference and calculation commands work without model inference. Open-ended responses can contain mistakes. FRIDAY has no ERP connection or device-control tools.
 
 ## Release checks
 

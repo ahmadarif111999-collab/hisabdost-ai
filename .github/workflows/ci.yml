@@ -104,6 +104,12 @@ jobs:
       - name: Verify local device guidance
         run: pnpm --filter @pakbooks/api exec tsx ../web/tests/local-guide.ts
 
+      - name: Verify offline FRIDAY guidance
+        run: python3 -I -B -X utf8 tools/friday/test_friday.py
+
+      - name: Verify offline accounting and model selection
+        run: pnpm --filter @pakbooks/api exec tsx ../web/tests/accounting-local.ts
+
       - name: Build frontend
         run: pnpm --filter @pakbooks/web build
 
