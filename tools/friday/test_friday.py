@@ -76,6 +76,15 @@ for lang,q,expected in [
 assert resolve("Vendor ko bill ada kia","roman")[1]=="payment"
 assert resolve("bank","roman","payment")[0].startswith("BPV")
 assert resolve("bank","roman")[1] is None
+for lang, prompt in [
+    ('en', 'Reschedule Wednesday to Friday. Do not invent a time.'),
+    ('roman', 'Budh ki meeting Jumma ko rakhni hai. Waqt mat likhna.'),
+    ('ur', 'بدھ کی ملاقات جمعہ کو کرنے کی درخواست لکھیں۔ وقت شامل نہ کریں۔')
+]:
+    assert resolve(prompt,lang)==(None,None), prompt
+for lang, prompt in [('en','Do not pay supplier by bank'),
+                     ('ur','بینک سے ادائیگی نہ کریں'),('roman','Supplier ko bank se pay mat karo')]:
+    assert resolve(prompt,lang)==(f['message']('review',lang),None), prompt
 write=f["writing"]
 for phrase in f['STATUS_TEXT']:
     for i,l in enumerate(f['LANGS']):
@@ -84,3 +93,16 @@ assert write('/brief','Meeting. Please review BL-809. Lunch.','en')=="Please rev
 assert '890.45' in write('/draft','reminder BL-809 890.45','roman')
 assert write('/draft','reminder BL-809 -89','en').startswith("Use ")
 print('PASS labeled calculations, translated statuses, references, privacy and follow-up boundaries.')
+for prompt in ('Just one sentence','Write a one-sentence note','ایک جملے میں','Aik jumla'):
+    assert f['one_sentence'](prompt), prompt
+verify=f['valid_sentence']
+assert verify('Please confirm Friday.','One sentence','en')
+assert verify('جمعہ کو ملاقات ہو گی۔','ایک جملے میں','ur')
+assert verify('Jumma ko milen?','Aik jumla','roman')
+assert not verify('Friday. What time?','One sentence','en')
+assert not verify('آج۔ کل۔','ایک جملے میں','ur')
+assert not verify('Friday at 4 pm.','One sentence','en')
+assert not verify('Friday.','ایک جملے میں','ur')
+assert not verify("What time?", "Do not invent a time.", "en")
+assert not verify("وقت بتائیں۔", "وقت شامل نہ کریں۔", "ur")
+assert not verify("Waqt batayen.", "Waqt mat likhna.", "roman")
