@@ -175,6 +175,15 @@ def resolve(q,lang,pending=None):
         return warn('restricted')
     if hit('current'):
         return warn('offline')
+    # General writing constraints (e.g. "do not invent a time") are not reversals.
+    # Keep global safety checks above and action requests on the review path.
+    if not pending and not hit('otherAction') and (test('exception') or hit('negative')):
+        financial = (any(test(k) for k in TERMS if k not in ('exception','roman'))
+                     or hit('askBalance') or contains(s,'voucher|ledger|accounting|account|payment|pay|money|pkr|rupees|deposit|retainer|prepay|margin|finance|expense|entries|transaction|واوچر|رقم|روپے|کھاتہ|raqam|kharcha|hisaab')
+                     or any(contains(s,v) for group in ('reference','corrected','cardTerms')
+                            for v in RULES[group].values()))
+        if not financial:
+            return None,None
     if not re.search(r'\d',q) and not hit('otherAction') and not any(test(k) for k in ('bank','cash','wallet','credit','receipt','payment')):
         corrected=[k for k,v in RULES['corrected'].items() if contains(s,v)]
         if len(corrected)==1:
@@ -320,6 +329,27 @@ def request(path, payload=None, on_text=None, expected=None):
         conn.close()
 
 
+def one_sentence(prompt):
+    return contains(words(prompt),'one sentence|single sentence|one line|one short sentence|ایک جملے|ایک جملہ|ایک سطر|ایک لائن|aik jumla|ek jumla|aik jumle|ek jumle|aik line|ek line')
+
+def valid_sentence(text,prompt,lang):
+    # Validate the visible constraint before printing or storing the response.
+    text=text.strip()
+    if not text or '\n' in text or len(text)>450:
+        return False
+    if len(re.split(r'[.!?؟۔]+\s*',re.sub(r'(?<=\d)[.](?=\d)','',text).rstrip('.!?؟۔')))>1:
+        return False
+    if lang=='ur' and not re.search('[ا-ے]',text):
+        return False
+    if lang!='ur' and (not re.search('[a-zA-Z]',text) or re.search('[ا-ے]',text)):
+        return False
+    if contains(words(prompt),'do not invent a time|omit the time|no time|without mentioning time|waqt mat|وقت شامل نہ') and (
+            contains(words(text),'time|timing|am pm|o clock|noon|morning|evening|waqt|baje|وقت|بجے')
+            or re.search(r'\d\s*(?::\s*\d|[ap]m\b)',normalize(text))):
+        return False
+    digits=lambda value:re.findall(r'\d+',normalize(value))
+    return all(n in digits(prompt) for n in digits(text))
+
 def chat(prompt,history,mode,lang):
     topic=policy(prompt)
     refs=retrieve(prompt)
@@ -340,8 +370,20 @@ def chat(prompt,history,mode,lang):
         print('For exact figures use /calc. Type /help for the inputs.')
         return
     installed={m['name'] for m in request('tags')['models']}
-    model=pick(prompt,mode,installed)
+    short=not ref and one_sentence(prompt)
+    model=pick(prompt,'9b' if short and mode=='auto' else mode,installed)
     source=SYSTEM+' Reply in '+{'ur':'Urdu script','roman':'Roman Urdu in Latin letters','en':'English'}[lang]+'.'
+    if short:
+        style={
+            'en':'Use brief, natural English, ideally under 18 words. Give the request directly. Example: Could you please share the report?',
+            'roman':'Roman Urdu, Latin letters only. Misal: Narmi se report maango. Jawab: Kya aap meherbani kar ke report bhej sakte hain?',
+            'ur':'صرف اردو میں لکھیں۔ مثال کے طور پر اگر صارف کہے کہ نرمی سے رپورٹ مانگیں تو جواب لکھیں: کیا آپ براہ کرم رپورٹ بھیج سکتے ہیں؟'
+        }[lang]
+        source=('Act as a copywriter. Return exactly ONE finished sentence ready to use. '
+                'For a note or request, speak directly to the recipient in the voice of the sender. '
+                'Keep the supplied facts. Silently omit unknown details. Never refer to missing information or ask for more details. '
+                'No preamble, labels or commentary. No access to devices, accounts or current data. '
+                'Never invent financial data or claim an action was taken. '+style)
     if ref:
         source+=' Explain this reference without changing the treatment or adding amounts. '+ref[lang]
     old=[] if ref else history[-4:]
@@ -352,10 +394,19 @@ def chat(prompt,history,mode,lang):
     print('['+model+'] ',end='',flush=True)
     def emit(piece):
         received.append(piece)
-        print(piece,end='',flush=True)
+        if not short:
+            print(piece,end='',flush=True)
     result=request('chat',dict(model=model,think=False,stream=True,keep_alive='3m',
         messages=[dict(role='system',content=source),*old,user],
         options=dict(num_ctx=2048,num_predict=240,temperature=0.1)),emit,model)
+    if short:
+        text=''.join(received).strip()
+        if result.get('done_reason')!='stop' or not valid_sentence(text,prompt,lang):
+            print({'en':'I could not verify the sentence. Please rephrase.',
+                   'ur':'جملے کی تصدیق نہیں ہو سکی۔ براہ کرم سوال دوبارہ لکھیں۔',
+                   'roman':'Jumlay ki tasdeeq nahi ho saki. Dobara likhein.'}[lang])
+            return
+        print(text,end='')
     print()
     if result.get('done_reason')!='stop':
         print('Incomplete answer. Ask a shorter question.')
