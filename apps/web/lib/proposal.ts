@@ -33,7 +33,7 @@ export function propose(
   const text = expandAmount(raw),
     source = words(raw);
   const facts = scan(raw);
-  if (facts.has("advance"))
+  if (facts.has("advance") || facts.possibleDeposit)
     throw Error(
       "Review the advance separately. Do not treat it as a sale or invoice settlement.",
     );

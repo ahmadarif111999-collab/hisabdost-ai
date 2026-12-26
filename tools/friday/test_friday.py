@@ -13,6 +13,11 @@ for phrase, topic in [
     assert guide(phrase)[0]["id"]==topic, phrase
 for phrase, topic in [
     ("Customer ne invoice clear ki", "clarify"),
+    ("Customer paid and received invoice cash","clarify"),
+    ("Supplier invoice received bank","clarify"),
+    ("Supplier old bill bank","clarify"),
+    ("Bijlee ka bill bank se dia","electricity"),
+    ("Diesel cash","expenses"),
     ("گاہک نے بل ادا کیا","clarify"),
     ("Supplier ko bank se purana bill dia","payment"),
     ("Bank aur cash se supplier ka bill dia","clarify"),
@@ -52,5 +57,7 @@ with redirect_stdout(buf):
     f['chat']("Customer ne invoice clear ki",[],"auto","roman")
     f['chat']("گاہک سے پرانی انوائس کی رقم نقد وصول کی",[],"auto","ur")
     f['chat']("What is the GST rate?",[],"auto","en")
+    f['chat']("calculate PKR 100 plus 100",[],"auto","en")
+assert "/calc" in buf.getvalue()
 assert "tareeqa" in buf.getvalue() and "وصولی" in buf.getvalue() and "jurisdiction" in buf.getvalue()
 print("PASS FRIDAY local references, amounts, missing fields, isolated routing and offline protections.")

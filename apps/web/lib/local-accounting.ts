@@ -49,8 +49,14 @@ export function scan(s: string) {
     methods.length !== 1 ||
     methods[0] === "credit" ||
     has("exception") ||
-    (has("supplier") && has("customer"));
-  const register = has("invoice") && /\b(register|list)\b|رجسٹر|فہرست/u.test(s);
+    (has("supplier") && has("customer")) ||
+    (has("receipt") && (has("payment") || has("supplier")));
+  const possibleDeposit =
+    /\b(deposit|deposits|prepay|retainer|security money|token money|paid early|bayana|biyana|amanat)\b|بیعانہ|امانت|ڈپازٹ/u.test(
+      normalize(s),
+    );
+  const register =
+    has("invoice") && /\b(register|list)\b|رجسٹر|فہرست/u.test(normalize(s));
   const journal = /\b(journal|jv|debit)\b|جرنل|ڈیبٹ/u.test(normalize(s));
   const type = has("tax")
     ? "tax"
@@ -60,7 +66,7 @@ export function scan(s: string) {
         ? "journal"
         : has("advance")
           ? "advance"
-          : has("exception")
+          : has("exception") || possibleDeposit
             ? "review"
             : settlement || bill
               ? ambiguous
@@ -87,11 +93,32 @@ export function scan(s: string) {
     has,
     language,
     methods,
+    possibleDeposit,
     expense,
     type,
     settlement: settlement && !register && !journal,
     bill,
   };
+}
+// Only propose a route. Users must verify the party, amount and open document.
+export function voucherRoute(facts: ReturnType<typeof scan>) {
+  const [method] = facts.methods;
+  if (
+    !facts.settlement ||
+    !(facts.bill || facts.has("outstanding")) ||
+    (method !== "cash" && method !== "bank")
+  )
+    return;
+  if (facts.type === "receipt" && facts.has("receipt"))
+    return {
+      type: method === "bank" ? "BRV" : "CRV",
+      side: "customers",
+    } as const;
+  if (facts.type === "payment" && facts.has("payment"))
+    return {
+      type: method === "bank" ? "BPV" : "CPV",
+      side: "vendors",
+    } as const;
 }
 export const library = cards;
 export function lookup(query: string) {

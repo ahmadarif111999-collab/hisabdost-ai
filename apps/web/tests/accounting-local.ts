@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { propose } from "../lib/proposal";
 import {
   scan,
+  voucherRoute,
   lookup,
   calculate,
   expandAmount,
@@ -26,6 +27,20 @@ assert.equal(
   routeModels({ ...route, mode: "deep", subject: "invoice" })[0],
   deep,
 );
+for (const [q, code] of [
+  ["Cash received on customer invoice", "CRV"],
+  ["Customer se bank me purana bill wasool", "BRV"],
+  ["Supplier ko cash se purana bill diya", "CPV"],
+  ["سپلائر کا بل بینک سے ادا کیا", "BPV"],
+  ["Customer paid invoice", undefined],
+  ["Invoice register bank receipt", undefined],
+  ["Bank paid and received customer bill", undefined],
+  ["Customer invoice refund cash received", undefined],
+  ["Supplier invoice received bank", undefined],
+  ["Bank cash payment supplier bill", undefined],
+  ["Customer invoice cash advance received", undefined],
+] as const)
+  assert.equal(voucherRoute(scan(q))?.type, code, q);
 assert.equal(scan("bijlee ka bill").language, "roman");
 assert.equal(scan("گاہک سے بقایا نقد وصول کیا").type, "receipt");
 assert.equal(scan("Supplier ko purana bill bank se dia").type, "payment");
@@ -128,6 +143,10 @@ for (const q of [
   "Paid cash rent 1000 with GST",
   "Bank rent 10%",
   "Customer advance cash 40",
+  "Customer paid early for work not yet delivered by bank 150",
+  "Customer deposit received by bank 2000",
+  "Bank se kiraya security deposit 2200",
+  "گاہک سے ۲۵۰۰ بیعانہ نقد وصول کیا",
   "Paid rent bank 50 and petrol 150",
   "Petrol bank ya cash 1250",
   "cash rent 100 nahi dia",

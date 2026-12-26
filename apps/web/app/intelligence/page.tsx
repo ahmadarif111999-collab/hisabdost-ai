@@ -390,8 +390,9 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
     if (/anomal|unusual|outlier|بے قاعد|غیر معمولی/.test(q))
       return run("close");
     if (
-      (scan(q).has("profit") && !/gross|tax|margin/.test(q)) ||
-      /munaafa|kamai/.test(q)
+      (scan(q).has("profit") || /\bkamai\b/.test(q)) &&
+      !scan(q).has("tax") &&
+      !/gross|margin|مارجن/.test(q)
     )
       return run("profit");
     if (

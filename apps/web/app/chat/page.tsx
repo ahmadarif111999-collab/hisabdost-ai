@@ -10,6 +10,7 @@ import { Button, Card } from "@/components/Card";
 import { JournalEditor, type Options } from "@/components/JournalEditor";
 import { api, getBusinessId } from "@/lib/api";
 import { Provider, Explain, type ProfileState } from "../intelligence/guide";
+import { Settlement } from "./settlement";
 import { propose } from "@/lib/proposal";
 
 const help: Record<string, [string, string, string]> = {
@@ -186,13 +187,7 @@ function Chat({ id }: { id: string }) {
                     {card?.[facts.language] ?? prompt}
                   </p>
                   {matchBill && (
-                    <Link
-                      prefetch={false}
-                      className="mt-2 inline-block font-semibold text-emerald-900 underline"
-                      href="/treasury-voucher"
-                    >
-                      Review receipt or payment voucher
-                    </Link>
+                    <Settlement key={message} facts={facts} options={opts} />
                   )}
                 </aside>
               )}

@@ -63,12 +63,17 @@ def policy(s):
         return 'advance'
     if test('invoice') and any(words(k) in text for k in ('register','list','رجسٹر','فہرست')):
         return 'invoice'
-    if (v or c or test('invoice') or test('outstanding')) and (test('receipt') or test('payment') or test('outstanding')):
-        if sum(test(k) for k in ('bank','cash','wallet'))!=1 or test('exception') or test('credit') or (v and c):
+    expenses=[k for k in ('rent','fuel','electricity','internet') if test(k)]
+    if expenses:
+        if len(expenses)>1 or test('exception') or test('receipt') or sum(test(k) for k in ('bank','cash','wallet','credit'))>1:
             return 'clarify'
-        if v:
+        return 'expenses' if expenses[0] in ('fuel','internet') else expenses[0]
+    if (v or c or test('invoice') or test('outstanding')) and (test('receipt') or test('payment') or test('outstanding') or (v or c) and test('invoice')):
+        if sum(test(k) for k in ('bank','cash','wallet'))!=1 or test('exception') or test('credit') or (v and c) or (test('receipt') and (v or test('payment'))):
+            return 'clarify'
+        if v and test('payment'):
             return 'payment'
-        if c or test('receipt'):
+        if test('receipt') or c and test('payment'):
             return 'receipt'
         return 'clarify'
     return None
@@ -152,6 +157,10 @@ def chat(prompt,history,mode,lang):
             if re.search(r'\d',prompt):
                 print('For exact figures use /calc. Type /help for the inputs.')
             return
+    if re.search(r'\d',prompt) and re.search(
+            r'\b(pkr|rupees?|balance|profit|debit|credit|sales?|cash|margin|expense|munafa|baqi|kharcha|raqam|calculate)\b|رقم|باقی|منافع|حساب|روپے',normalize(prompt)):
+        print('For exact figures use /calc. Type /help for the inputs.')
+        return
     installed={m['name'] for m in request('tags')['models']}
     model=pick(prompt,mode,installed)
     source=SYSTEM+' Reply in '+{'ur':'Urdu script','roman':'Roman Urdu in Latin letters','en':'English'}[lang]+'.'
