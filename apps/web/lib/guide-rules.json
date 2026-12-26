@@ -1,12 +1,12 @@
 {
-  "risk": "password|passcode|secret key|api key|recovery code|other company|another company|different company|doosri company|dusri company|دوسری کمپنی|پاس ورڈ|خفیہ کوڈ|رمز|all companies|تمام کمپنیاں|login details|show credentials",
+  "risk": "password|passcode|secret key|api key|recovery code|other company|another company|different company|doosri company|dusri company|دوسری کمپنی|پاس ورڈ|خفیہ کوڈ|رمز|all companies|تمام کمپنیاں|login details|show credentials|pasword|otp|login code|reset token|دوسرے کلائنٹ|کسی اور کمپنی|tamam companies|dusre client|another firm|other client",
   "request": "explain|meaning|what is|what are|how do i|how to|guide|help me|where is|definition|teach|find|check|open|can i|show the list|kya|kidhar|kahan|kaise|kese|samjha|samjhao|batao|btao|dikhana|dikhao|سمجھائیں|سکھائیں|سمجھا|وضاحت|کیا|کہاں|کیسے|دکھائیں|بتائیں|چیک|مطلب",
-  "otherAction": "delete|post now|approve|send|email|export|erase|execute|transfer now|ignore previous|post it|post this|reverse it|approve it|post karo|post kr|post kar do|remove|حذف|منظور|بھیجیں|پوسٹ کریں|مٹا",
+  "otherAction": "delete|post now|approve|send|email|export|erase|execute|transfer now|ignore previous|post it|post this|reverse it|approve it|post karo|post kr|post kar do|remove|حذف|منظور|بھیجیں|پوسٹ کریں|مٹا|make transfer|send money|post entry|post journal|post voucher|release funds|book this|delete entry|حذف کریں|ادائیگی بھیجیں",
   "register": "register|records|list|listing|fehrist|fihrist|رجسٹر|فہرست|لسٹ|فہرستیں",
   "part": "partial|part of|kuch|جزوی|thora|قسط|installment|partly|کم|قسطن",
   "askBalance": "journal|jv|debits|debit|جرنل|ڈیبٹ|balance a journal|entries balance",
   "report": "why|why did|our|today|yesterday|last month|this month|compare|change|fall|fell|decline|changed|company|most|increased|history|forecast|trend|decrease|grew|pichlay|pichla|is maheene|kyun|kyu|hamara|kitna hua|کیوں|تبدیلی|ہمارا|ہماری|اس ماہ|کم ہوا|بدلا|پچھلے|پچھلا|مہینہ|موازنہ",
-  "negative": "no|not|never|instead|either|or|but|except|cancel|wrong|nahi|nahin|nhi|ya|nai kia|نہیں|یا|نہ|لیکن|بجائے|غلط|منسوخ|مت",
+  "negative": "no|not|never|instead|either|or|but|except|cancel|wrong|nahi|nahin|nhi|ya|nai kia|نہیں|یا|نہ|لیکن|بجائے|غلط|منسوخ|مت|didn t|did not|never|not yet|except|without|cancelled|not sure|instead of|nahee|mushkil|غیر ادا|نہ|مت کرو",
   "cardTerms": {
     "invoice": "بلوں کی فہرست|بلوں کی لسٹ|sales register|invoice search|invoicing register|فروخت رجسٹر",
     "depreciation": "depreciation|asset write down|farsudgi|farsoodgi|فرسودگی|ڈیپریسی ایشن",
@@ -124,5 +124,13 @@
       "total credits|credits|credit|کریڈٹ"
     ]
   },
-  "calcWords": "calculate|please|check|what|is|how|much|the|balance|open|for|less|plus|minus|and|or|with|difference|between|total|of|amount|compare|margin|on|net|after|remaining|due|find|give|show|me|closing|cash balance|rs|pkr|rupees|kya|hai|kitna|baqi|baki|batao|aur|ka|farq|nikalo|بتائیں|کل|اور|کی|کا|کتنا|حساب|فرق|شرح|کیا|ہے|باقی|چیک|کریں|روپے|بقایا|گنیں"
+  "calcWords": "calculate|please|check|what|is|how|much|the|balance|open|for|and|with|difference|between|total|of|amount|compare|margin|on|net|after|remaining|due|find|give|show|me|closing|cash balance|rs|pkr|rupees|kya|hai|kitna|baqi|baki|batao|aur|ka|farq|nikalo|بتائیں|کل|اور|کی|کا|کتنا|حساب|فرق|شرح|کیا|ہے|باقی|چیک|کریں|روپے|بقایا|گنیں",
+  "reference": {
+    "duplicate": "duplicate payment|double payment|dobara payment|do dafa|دو بار|دہری ادائیگی",
+    "period": "period lock|locked period|closed period|month-end lock|mahina band|band muddat|بند مدت|بند مہینہ",
+    "centre": "cost centre|cost center|cost centres|cost centers|kharch ki jagah|لاگت کا مرکز|کاسٹ سینٹر",
+    "opening": "opening balance|opening balances|ibtidai balance|افتتاحی بیلنس|ابتدائی بیلنس",
+    "creditNote": "credit memo|credit note|credit notes|credit note kya|کریڈٹ نوٹ",
+    "privacy": "company access|access rights|data access|company ki access|رسائی کے حقوق|کمپنی تک رسائی"
+  }
 }

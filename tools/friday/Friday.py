@@ -141,6 +141,13 @@ def figures(q, lang):
             values.extend(matches)
         if len(labels)!=len(values):
             continue
+        if kind=='invoice' and re.search(r'\bless (?:allocated receipts|receipts|credits|credit notes)\b',s):
+            remaining=re.sub(r'\bless\b',' ',remaining,count=1)
+        if kind=='cash':
+            if re.search(r'\bplus (?:receipts|cash received|received)\b',s):
+                remaining=re.sub(r'\bplus\b',' ',remaining,count=1)
+            if re.search(r'\bminus (?:payments|cash paid|paid)\b',s):
+                remaining=re.sub(r'\bminus\b',' ',remaining,count=1)
         if set(remaining.split())-LINK_WORDS or 'or' in remaining.split():
             return message('invalid',lang)
         try:
@@ -166,7 +173,7 @@ def resolve(q,lang,pending=None):
         return code+c[lang]+'\n'+c['source'],None
     if hit('risk'):
         return warn('restricted')
-    if hit('otherAction'):
+    if hit('otherAction') or contains(s,'do not|not yet|nahi|nhi|نہیں|نہ|cancelled|refunded|refund|reversal|منسوخ|واپس'):
         return warn('review')
     methods=[k for k in ('cash','bank','credit','wallet') if test(k)]
     method=methods[0] if len(methods)==1 and methods[0] in ('bank','cash') else None
@@ -176,6 +183,12 @@ def resolve(q,lang,pending=None):
     if value:
         return value,None
     isnum=bool(re.search(r'\d',q))
+    if not isnum and hit('request'):
+        for topic,terms in RULES['reference'].items():
+            if contains(s,terms):
+                return card(topic)
+    if isnum and contains(s,'invoice|bill|انوائس|بل') and contains(s,'credit|credit notes|credit note|credits|کریڈٹ|کریڈٹ نوٹ'):
+        return warn('invalid')
     if test('tax'):
         return card('salesTax' if contains(s,RULES['cardTerms']['salesTax']) else 'tax')
     if test('invoice') and hit('register'):

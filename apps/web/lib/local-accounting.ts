@@ -1,3 +1,4 @@
+import rules from "./guide-rules.json";
 import cards from "./accounting-library.json";
 import vocabulary from "./transaction-dictionary.json";
 
@@ -48,6 +49,7 @@ export function scan(s: string) {
     (bill || has("outstanding") || has("supplier") || has("customer")) &&
     !expense.length;
   const ambiguous =
+    rules.negative.split("|").some((k) => text.includes(words(k))) ||
     methods.length !== 1 ||
     methods[0] === "credit" ||
     has("exception") ||

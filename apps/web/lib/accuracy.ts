@@ -63,6 +63,17 @@ function figures(input: string, l: Language): Finding | undefined {
     }
     if (values.length !== fields.length) continue;
     if (
+      op === "invoice" &&
+      /\bless (?:allocated receipts|receipts|credits|credit notes)\b/.test(s)
+    )
+      left = left.replace(/\bless\b/, " ");
+    if (op === "cash") {
+      if (/\bplus (?:receipts|cash received|received)\b/.test(s))
+        left = left.replace(/\bplus\b/, " ");
+      if (/\bminus (?:payments|cash paid|paid)\b/.test(s))
+        left = left.replace(/\bminus\b/, " ");
+    }
+    if (
       left
         .trim()
         .split(/\s+/)
@@ -125,6 +136,12 @@ export function interpret(
   };
   if (has(rules.risk)) return warn("restricted");
   if (has(rules.otherAction)) return warn("review");
+  if (
+    has(
+      "do not|not yet|nahi|nhi|نہیں|نہ|cancelled|refunded|refund|reversal|منسوخ|واپس",
+    )
+  )
+    return warn("review");
   const method =
     f.methods.length === 1 &&
     (f.methods[0] === "cash" || f.methods[0] === "bank")
@@ -140,6 +157,15 @@ export function interpret(
     return answer(previous, method);
   const result = figures(raw, lang);
   if (result) return result;
+  if (!/\d/.test(raw) && has(rules.request))
+    for (const [id, terms] of Object.entries(rules.reference))
+      if (has(terms)) return answer(id);
+  if (
+    /\d/.test(raw) &&
+    has("invoice|bill|انوائس|بل") &&
+    has("credit|credit notes|credit note|credits|کریڈٹ|کریڈٹ نوٹ")
+  )
+    return warn("invalid");
   const customer = f.has("customer"),
     vendor = f.has("supplier"),
     received = f.has("receipt"),

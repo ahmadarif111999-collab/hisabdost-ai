@@ -326,6 +326,7 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
   const [ur, urdu] = useState(false),
     [month, setMonth] = useState(defaultEndDate().slice(0, 7)),
     [question, ask] = useState("");
+  const [examples, showExamples] = useState(false);
   const [finding, showFinding] = useState<Finding>();
   const pending = useRef<{ side: Side; lang: Language }>();
   const [profile, setProfile] = useState<ProfileState>(),
@@ -403,6 +404,16 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
     )
       return run("liquidity");
     const help = lessonFor(q);
+    if (help && (profile?.businessId !== id || getBusinessId() !== id)) {
+      reset();
+      fail(
+        t(
+          "Guidance requires access to this company. Check your permissions and try again.",
+          "رہنمائی کے لیے اس کمپنی تک رسائی درکار ہے۔ اپنی اجازت چیک کریں۔",
+        ),
+      );
+      return;
+    }
     if (help) {
       reset();
       remember(undefined);
@@ -649,6 +660,58 @@ function ReviewPanel({ id, name }: { id: string; name: string }) {
             </button>
           ))}
         </div>
+        {profile?.businessId === id && (
+          <div className="mt-3">
+            <button
+              type="button"
+              aria-expanded={examples}
+              className="text-xs font-semibold text-teal-800 underline"
+              onClick={() => showExamples(!examples)}
+            >
+              {t(
+                "Try a calculation or a workflow question",
+                "حساب یا طریقہ کار کی مثالیں",
+              )}
+            </button>
+            {examples && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {{
+                  en: [
+                    "Invoice total 12500 receipts 5000 credits 350",
+                    "Net sales 80000 net profit 18000",
+                    "Explain a duplicate payment",
+                    "Supplier bill paid",
+                  ],
+                  ur: [
+                    "انوائس کی رقم ۱۲۵۰۰ وصولی ۵۰۰۰ کریڈٹ ۳۵۰",
+                    "خالص فروخت ۸۰۰۰۰ خالص منافع ۱۸۰۰۰",
+                    "دہری ادائیگی سمجھائیں",
+                    "سپلائر کا بل ادا کیا",
+                  ],
+                  roman: [
+                    "Invoice 12500 wasooli 5000 credit 350",
+                    "Sales 80000 munafa 18000",
+                    "Dobara payment kya hai?",
+                    "Supplier ka bill ada kiya",
+                  ],
+                }[language].map((value) => (
+                  <button
+                    type="button"
+                    key={value}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs"
+                    onClick={() => {
+                      reset();
+                      ask(value);
+                      showExamples(false);
+                    }}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <Provider id={id} onChange={setProfile} />
       </section>
       {profile?.businessId === id && finding && (

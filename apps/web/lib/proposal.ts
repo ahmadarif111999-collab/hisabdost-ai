@@ -1,3 +1,4 @@
+import rules from "./guide-rules.json";
 import { normalize, expandAmount, scan } from "./local-accounting";
 // Suggestions are untrusted input. The journal endpoint is the only writer.
 type Choice = { id: string; name: string; code: string | null };
@@ -47,6 +48,9 @@ export function propose(
       "Review the advance separately. Do not treat it as a sale or invoice settlement.",
     );
   if (
+    [...rules.risk.split("|"), ...rules.negative.split("|")].some((t) =>
+      source.includes(words(t)),
+    ) ||
     facts.has("tax") ||
     facts.has("exception") ||
     /[%٪()−]|\b(?:less|plus|except|minus|instead|partial|partly|reversed|unless|accrued|unpaid|outstanding rent|payable rent)\b|بقایا کرایہ|منسوخ|جزوی|غیر ادا/iu.test(
