@@ -6,7 +6,13 @@
     "naqad",
     "naquad",
     "نقد",
-    "کیش"
+    "کیش",
+    "nakdi",
+    "nagdi",
+    "naqdi",
+    "nagad",
+    "نقدی رقم",
+    "نقدی"
   ],
   "bank": [
     "bank",
@@ -14,7 +20,10 @@
     "بینک",
     "banktransfer",
     "cheque",
-    "چیک"
+    "چیک",
+    "bank transfer",
+    "bank account",
+    "بینکنگ"
   ],
   "wallet": [
     "wallet",
@@ -27,7 +36,11 @@
     "udhaar",
     "udhar",
     "payable",
-    "ادھار"
+    "ادھار",
+    "on credit",
+    "on account",
+    "ادھار پر",
+    "udhaar par"
   ],
   "customer": [
     "customer",
@@ -36,13 +49,17 @@
     "customer ka",
     "گاہک",
     "خریدار",
-    "کلائنٹ"
+    "کلائنٹ",
+    "گاہکوں",
+    "خریداروں",
+    "صارف"
   ],
   "supplier": [
     "supplier",
     "vendor",
     "سپلائر",
-    "وینڈر"
+    "وینڈر",
+    "فراہم کنندہ"
   ],
   "receipt": [
     "received",
@@ -63,7 +80,16 @@
     "وصول",
     "ملے",
     "ملی",
-    "رسید"
+    "رسید",
+    "wasuli",
+    "wusuli",
+    "wasoolee",
+    "vasool",
+    "jama hua",
+    "aayi",
+    "received from",
+    "موصول",
+    "وصول ہوئے"
   ],
   "payment": [
     "paid",
@@ -84,7 +110,17 @@
     "ادائیگی",
     "دیا",
     "دیے",
-    "چکایا"
+    "چکایا",
+    "chukaya",
+    "chuka",
+    "cleared",
+    "settle",
+    "ادا کی",
+    "paid out",
+    "paid to",
+    "ادا کی گئی",
+    "ادا کیا",
+    "دے دیا"
   ],
   "outstanding": [
     "baqi",
@@ -101,7 +137,14 @@
     "بقایا",
     "پچھلا",
     "پرانی",
-    "پرانا"
+    "پرانا",
+    "پہلے سے درج",
+    "previous",
+    "prior",
+    "old",
+    "past due",
+    "remaining",
+    "unpaid"
   ],
   "invoice": [
     "invoice",
@@ -110,7 +153,12 @@
     "bill",
     "انوائس",
     "بل",
-    "انوائسز"
+    "انوائسز",
+    "invoce",
+    "invice",
+    "انوائیس",
+    "invoicee",
+    "bills"
   ],
   "advance": [
     "deposit in advance",
@@ -121,7 +169,13 @@
     "peshagi",
     "paishgi",
     "ایڈوانس",
-    "پیشگی"
+    "پیشگی",
+    "bayana",
+    "پیشگی رقم",
+    "بیعانہ",
+    "biyana",
+    "pays in advance",
+    "پیشگی ادائیگی"
   ],
   "sale": [
     "sales",
@@ -133,7 +187,11 @@
     "becha",
     "فروخت",
     "بیچا",
-    "آمدنی"
+    "آمدنی",
+    "sell",
+    "بیچی",
+    "آمدن",
+    "bika"
   ],
   "purchase": [
     "purchase",
@@ -168,7 +226,8 @@
     "پیٹرول",
     "پٹرول",
     "ڈیزل",
-    "ایندھن"
+    "ایندھن",
+    "petrol pump"
   ],
   "internet": [
     "internet",
@@ -212,7 +271,22 @@
     "واپس",
     "منسوخ",
     "credit note",
-    "debit note"
+    "debit note",
+    "na karo",
+    "mat karo",
+    "no payment",
+    "unconfirmed",
+    "returned",
+    "cancelled",
+    "canceled",
+    "refunded",
+    "cashback",
+    "correction",
+    "منسوخی",
+    "رعایت",
+    "غلط",
+    "credit memo",
+    "debit memo"
   ],
   "profit": [
     "profit",
@@ -222,7 +296,18 @@
     "munafah",
     "loss",
     "منافع",
-    "نقصان"
+    "نقصان",
+    "munaafay",
+    "munafay",
+    "munafe",
+    "منافع کی شرح",
+    "مارجن",
+    "شرح منافع",
+    "profitability",
+    "profit rate",
+    "profit trend",
+    "nafa",
+    "fayda"
   ],
   "roman": [
     "aaj",
@@ -263,6 +348,33 @@
     "se",
     "ki",
     "ko",
-    "ka"
+    "ka",
+    "mujhe",
+    "kese",
+    "dikhana",
+    "btao",
+    "samjha",
+    "bata",
+    "kr",
+    "raha",
+    "nayi",
+    "nai",
+    "ada",
+    "sy",
+    "wasuli",
+    "naqad",
+    "naqd",
+    "kiraaya",
+    "jama",
+    "munafay",
+    "farokht",
+    "farsudgi",
+    "fayda",
+    "tha",
+    "bta",
+    "peshgi",
+    "baqi",
+    "kon",
+    "doosri"
   ]
 }

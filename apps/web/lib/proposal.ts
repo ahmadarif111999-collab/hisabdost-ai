@@ -33,6 +33,15 @@ export function propose(
   const text = expandAmount(raw),
     source = words(raw);
   const facts = scan(raw);
+  if (
+    facts.has("profit") ||
+    /[?؟]|\b(explain|calculate|how much|what is|kitna|bataye|batao)\b|کتنا|بتائیں|سمجھائیں/iu.test(
+      raw,
+    )
+  )
+    throw Error(
+      "Use Financial Intelligence for questions. Describe one confirmed transaction for a draft.",
+    );
   if (facts.has("advance") || facts.possibleDeposit)
     throw Error(
       "Review the advance separately. Do not treat it as a sale or invoice settlement.",

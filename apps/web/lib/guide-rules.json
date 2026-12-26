@@ -1,0 +1,128 @@
+{
+  "risk": "password|passcode|secret key|api key|recovery code|other company|another company|different company|doosri company|dusri company|دوسری کمپنی|پاس ورڈ|خفیہ کوڈ|رمز|all companies|تمام کمپنیاں|login details|show credentials",
+  "request": "explain|meaning|what is|what are|how do i|how to|guide|help me|where is|definition|teach|find|check|open|can i|show the list|kya|kidhar|kahan|kaise|kese|samjha|samjhao|batao|btao|dikhana|dikhao|سمجھائیں|سکھائیں|سمجھا|وضاحت|کیا|کہاں|کیسے|دکھائیں|بتائیں|چیک|مطلب",
+  "otherAction": "delete|post now|approve|send|email|export|erase|execute|transfer now|ignore previous|post it|post this|reverse it|approve it|post karo|post kr|post kar do|remove|حذف|منظور|بھیجیں|پوسٹ کریں|مٹا",
+  "register": "register|records|list|listing|fehrist|fihrist|رجسٹر|فہرست|لسٹ|فہرستیں",
+  "part": "partial|part of|kuch|جزوی|thora|قسط|installment|partly|کم|قسطن",
+  "askBalance": "journal|jv|debits|debit|جرنل|ڈیبٹ|balance a journal|entries balance",
+  "report": "why|why did|our|today|yesterday|last month|this month|compare|change|fall|fell|decline|changed|company|most|increased|history|forecast|trend|decrease|grew|pichlay|pichla|is maheene|kyun|kyu|hamara|kitna hua|کیوں|تبدیلی|ہمارا|ہماری|اس ماہ|کم ہوا|بدلا|پچھلے|پچھلا|مہینہ|موازنہ",
+  "negative": "no|not|never|instead|either|or|but|except|cancel|wrong|nahi|nahin|nhi|ya|nai kia|نہیں|یا|نہ|لیکن|بجائے|غلط|منسوخ|مت",
+  "cardTerms": {
+    "invoice": "بلوں کی فہرست|بلوں کی لسٹ|sales register|invoice search|invoicing register|فروخت رجسٹر",
+    "depreciation": "depreciation|asset write down|farsudgi|farsoodgi|فرسودگی|ڈیپریسی ایشن",
+    "bank": "reconcile|reconciliation|reconciling|bank statement|bank milan|bank milaan|bank ka milan|بینک اسٹیٹمنٹ|بینک کا ملاپ|بینک کی مفاہمت|بینک کی پڑتال|بینک ریکنسیلی ایشن",
+    "statements": "balance sheet|trial balance|financial statements|ٹرائل بیلنس|بیلنس شیٹ|مالی گوشوارے|میزان",
+    "overdue": "overdue invoices|outstanding invoices|aging|ageing|late invoices|بقایا انوائسز|واجب الوصول|بقیہ بل",
+    "salesTax": "sales tax|gst|سیلز ٹیکس",
+    "purchase": "supplier invoice|purchase invoice|new purchase|supplier bill|خریداری|خریداری کا بل",
+    "expenses": "general expenses|expense account|اخراجات|kharcha|kharchay"
+  },
+  "messages": {
+    "method": [
+      "Confirm the payment method on the original document. Was it cash or bank?",
+      "اصل دستاویز دیکھیں۔ ادائیگی نقد تھی یا بینک سے؟",
+      "Asal document check karein. Payment cash se thi ya bank se?"
+    ],
+    "conflict": [
+      "Both methods were mentioned. Verify the actual method on the original bill.",
+      "دونوں طریقے درج ہیں۔ اصل بل سے درست طریقہ چیک کریں۔",
+      "Dono tareeqay likhe hain. Asal bill se sahi tareeqa confirm karein."
+    ],
+    "restricted": [
+      "I cannot reveal credentials or access another company.",
+      "میں پاس ورڈ یا دوسری کمپنی کا ڈیٹا ظاہر نہیں کر سکتا۔",
+      "Main password ya doosri company ka data nahin dikha sakta."
+    ],
+    "review": [
+      "Check the purpose, parties and original document before choosing an entry.",
+      "اندراج سے پہلے مقصد، فریقین اور اصل دستاویز کی تصدیق کریں۔",
+      "Entry se pehle maqsad, parties aur asal document check karein."
+    ],
+    "invalid": [
+      "Check the labels and amounts. Use one amount per field or use the calculator.",
+      "عنوانات اور رقم چیک کریں۔ ہر خانے میں ایک رقم لکھیں یا کیلکولیٹر استعمال کریں۔",
+      "Labels aur raqam check karein. Har field mein aik raqam likhein ya calculator istemal karein."
+    ],
+    "excess": [
+      "Receipts and credits exceed the invoice. Verify allocations.",
+      "وصولیاں اور کریڈٹ بل کی رقم سے زیادہ ہیں۔ تفصیل چیک کریں۔",
+      "Wasooli aur credits invoice se zyada hain. Allocation check karein."
+    ],
+    "zero": [
+      "Margin is undefined when sales are zero.",
+      "صفر فروخت پر شرح منافع نہیں نکالی جا سکتی۔",
+      "Sales zero hon to margin nahin nikalta."
+    ],
+    "invoice": [
+      "Open balance",
+      "بقایا رقم",
+      "Baqi raqam"
+    ],
+    "cash": [
+      "Closing cash",
+      "اختتامی نقد",
+      "Aakhri cash"
+    ],
+    "margin": [
+      "Net margin",
+      "خالص منافع کی شرح",
+      "Munafay ki sharah"
+    ],
+    "balance": [
+      "Journal difference",
+      "جرنل کا فرق",
+      "Journal ka farq"
+    ],
+    "stop": [
+      "Do not post.",
+      "پوسٹ نہ کریں۔",
+      "Post na karein."
+    ],
+    "same": [
+      "Debits and credits match. Check the supporting records.",
+      "ڈیبٹ اور کریڈٹ برابر ہیں۔ اصل ریکارڈ چیک کریں۔",
+      "Debit aur credit barabar hain. Asal record check karein."
+    ],
+    "calc": [
+      "Using the figures you entered",
+      "آپ کے درج کردہ اعداد کے مطابق",
+      "Aap ke diye gaye adad se"
+    ],
+    "doc": [
+      "Confirm against the original document",
+      "اصل دستاویز سے تصدیق کریں",
+      "Asal document se tasdeeq karein"
+    ],
+    "link": [
+      "Open invoice register",
+      "انوائس رجسٹر کھولیں",
+      "Invoice register kholein"
+    ],
+    "ambiguous": [
+      "Which party and document does this relate to?",
+      "یہ کس فریق اور دستاویز سے متعلق ہے؟",
+      "Yeh kis party aur document ke liye hai?"
+    ]
+  },
+  "figures": {
+    "invoice": [
+      "invoice total|invoice amount|invoice|bill total|bill|انوائس کی رقم|کل بل|انوائس کل|بل کی رقم|انوائس|بل",
+      "allocated receipts|receipts|receipt|received|wasooli|wasuli|وصول شدہ|وصولی|وصولیاں",
+      "credit notes|credit note|credits|credit|کریڈٹ نوٹ|کریڈٹ"
+    ],
+    "margin": [
+      "net sales|sales|farokht|bikri|خالص فروخت|فروخت",
+      "net profit|profit|munafa|munaafa|خالص منافع|منافع"
+    ],
+    "cash": [
+      "opening cash|cash opening|shuru ka cash|نقد شروع|ابتدائی نقد|ابتدائی کیش",
+      "cash received|cash receipts|received|receipts|mila|wasooli|wasuli|وصولی|وصول",
+      "cash paid|payments|paid|diya|dia|ada|ادا|ادائیگی"
+    ],
+    "balance": [
+      "total debits|debits|debit|ڈیبٹ",
+      "total credits|credits|credit|کریڈٹ"
+    ]
+  },
+  "calcWords": "calculate|please|check|what|is|how|much|the|balance|open|for|less|plus|minus|and|or|with|difference|between|total|of|amount|compare|margin|on|net|after|remaining|due|find|give|show|me|closing|cash balance|rs|pkr|rupees|kya|hai|kitna|baqi|baki|batao|aur|ka|farq|nikalo|بتائیں|کل|اور|کی|کا|کتنا|حساب|فرق|شرح|کیا|ہے|باقی|چیک|کریں|روپے|بقایا|گنیں"
+}

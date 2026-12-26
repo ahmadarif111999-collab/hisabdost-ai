@@ -106,6 +106,161 @@ def calculate(s):
             raise ValueError('Allocation exceeds invoice. Check credits.')
         return f'Open balance {a-b-nums[2]:,.2f}'
 
+
+LANGS = ('en','ur','roman')
+RULES = read('guide-rules.json')
+LINK_WORDS = set(RULES['calcWords'].split('|'))
+
+def message(code, language):
+    return RULES['messages'][code][LANGS.index(language)]
+
+def contains(text, choices):
+    return any(' '+s+' ' in text for s in choices.split('|'))
+
+def scaled(m):
+    unit=m[2]
+    factor = 1000 if unit in ('ہزار','hazar','hazaar','thousand') else 10000000 if unit in ('کروڑ','crore') else 100000
+    return str(int(Decimal(m[1])*factor))
+
+def figures(q, lang):
+    s=normalize(q)
+    if not re.search('[0-9]',s):
+        return
+    s=re.sub(r'(?<![\w.,+-])([0-9]{1,8}(?:\.[0-9]{1,2})?)\s+(hazar|hazaar|thousand|ہزار|lakh|lac|لاکھ|crore|کروڑ)\b',scaled,s)
+    s=re.sub(r'[،؛;:؟?]|[,.](?=\s|$)',' ',s)
+    s=' '.join(s.split())
+    for kind,labels in RULES['figures'].items():
+        remaining,values=s,[]
+        for names in labels:
+            alternatives='|'.join(map(re.escape, sorted(names.split('|'),key=len,reverse=True)))
+            pat=r'(?<!\S)(?:'+alternatives+r')\s+(-?[0-9][\d,]*(?:\.\d+)?)(?=\s|$)'
+            matches=re.findall(pat,remaining)
+            if len(matches)!=1:
+                break
+            remaining=re.sub(pat,' ',remaining)
+            values.extend(matches)
+        if len(labels)!=len(values):
+            continue
+        if set(remaining.split())-LINK_WORDS or 'or' in remaining.split():
+            return message('invalid',lang)
+        try:
+            result=calculate(' '.join([kind]+values))
+        except ValueError as exc:
+            code='zero' if 'zero' in str(exc) else 'excess' if 'exceeds' in str(exc) else 'invalid'
+            return message(code,lang)
+        value=re.search(r'-?[\d,]+\.\d{2}%?',result)
+        if not value:
+            return message('same',lang)
+        return message(kind,lang)+'  '+value[0]+(' · '+message('stop',lang) if kind=='balance' else '')
+
+def resolve(q,lang,pending=None):
+    """Returns text and one scoped follow-up, with no raw conversation in storage."""
+    s=words(q)
+    test=lambda name:has(s,name)
+    hit=lambda name:contains(s,RULES[name])
+    def warn(code):
+        return message(code,lang),None
+    def card(name,via=None):
+        c=next(c for c in CARDS if c['id']==name)
+        code=(('C' if via=='cash' else 'B')+('RV' if name=='receipt' else 'PV')+' · ') if via else ''
+        return code+c[lang]+'\n'+c['source'],None
+    if hit('risk'):
+        return warn('restricted')
+    if hit('otherAction'):
+        return warn('review')
+    methods=[k for k in ('cash','bank','credit','wallet') if test(k)]
+    method=methods[0] if len(methods)==1 and methods[0] in ('bank','cash') else None
+    if pending and method and s.strip() in ('bank','cash','naqad','nakad','naqd','نقد','بینک','کیش','bank transfer','bank se','cash se'):
+        return card(pending,method)
+    value=figures(q,lang)
+    if value:
+        return value,None
+    isnum=bool(re.search(r'\d',q))
+    if test('tax'):
+        return card('salesTax' if contains(s,RULES['cardTerms']['salesTax']) else 'tax')
+    if test('invoice') and hit('register'):
+        return card('invoice')
+    if hit('askBalance') and not isnum:
+        return card('journal')
+    if test('profit'):
+        return warn('invalid') if isnum else card('profit')
+    if test('advance') or contains(s,'customer deposit|prepay|retainer|security deposit|deposit received'):
+        return card('advance')
+    vendor,customer,received,paid=[test(k) for k in ('supplier','customer','receipt','payment')]
+    if len(methods)>1:
+        return warn('conflict')
+    if (vendor and (customer or received)) or test('exception') or hit('negative'):
+        return warn('review')
+    if (vendor or customer or test('invoice') or test('outstanding')) and (paid or received) and not any(test(k) for k in ('rent','electricity','fuel','internet')):
+        if (paid and received) or hit('part') or test('credit') or test('wallet'):
+            return warn('review')
+        if vendor and paid:
+            side='payment'
+        elif received or customer and paid and contains(s,'customer paid|buyer paid|client paid|customer settled|customer ne|گاہک نے|خریدار نے'):
+            side='receipt'
+        else:
+            return warn('ambiguous')
+        if not method:
+            return message('method',lang),side
+        return card(side,method)
+    for topic,terms in RULES['cardTerms'].items():
+        if contains(s,terms):
+            return card(topic)
+    if isnum and contains(s,'invoice|debits|debit|credits|credit|margin|ڈیبٹ|کریڈٹ|انوائس'):
+        return warn('invalid')
+    if paid or received:
+        if not any(test(k) for k in ('rent','electricity','fuel','internet')):
+            return warn('ambiguous')
+    if hit('request'):
+        refs=retrieve(q)
+        if refs:
+            return card(refs[0]['id'])
+    return None,None
+
+STATUS_TEXT=[
+ ('Invoice paid','انوائس ادا ہو گئی','Invoice ada ho gayi'),
+ ('Payment pending','ادائیگی باقی ہے','Payment baqi hai'),
+ ('Invoice received','انوائس موصول ہوئی','Invoice mil gayi'),
+ ('Payment received','رقم وصول ہو گئی','Raqam wasool ho gayi'),
+ ('Invoice overdue','انوائس کی تاریخ گزر گئی','Invoice ki tareekh guzar gayi'),
+ ('Awaiting approval','منظوری کا انتظار ہے','Manzoori ka intizar hai'),
+ ('Order confirmed','آرڈر کی تصدیق ہو گئی','Order confirm ho gaya'),
+ ('Payment cancelled','ادائیگی منسوخ ہو گئی','Payment mansookh ho gayi'),
+ ('Balance due','واجب الادا رقم','Baqi raqam'),
+ ('Receipt issued','رسید جاری ہو گئی','Raseed jaari ho gayi'),
+ ('Goods delivered','سامان پہنچا دیا گیا','Samaan pohancha diya gaya')
+]
+
+def writing(command,arg,lang):
+    """Closed text tools preserve supplied references. They never send anything."""
+    if command=='/translate':
+        target,_,text=arg.partition(' ')
+        source,_,ref=text.partition('|')
+        if target in LANGS and (not ref or re.fullmatch(r'[\w ./#-]{1,65}',ref)):
+            for phrase in STATUS_TEXT:
+                if words(source).strip() and words(source) in [words(p) for p in phrase]:
+                    return phrase[LANGS.index(target)]+(' · '+ref.strip() if ref.strip() else '')
+        return 'Use /translate en|ur|roman followed by a phrase from /phrases and an optional | reference.'
+    if command=='/brief':
+        lines=[x.strip() for x in re.split(r'(?<=[!?۔؟])\s*|(?<=\.)\s+',arg) if x.strip()]
+        if not lines:
+            return 'Supply the text to summarize.'
+        # Return source sentences verbatim so references and amounts stay unchanged.
+        ranked=sorted(range(len(lines)),key=lambda i:(
+            -int(bool(re.search(r'\b(please|urgent|due|deadline|confirm|check|pay|review|karein|karo|zaroori)\b|چیک|ضروری|براہ کرم|تصدیق|کریں',lines[i],re.I))),
+            -int(bool(re.search(r'\d',lines[i]))),i))
+        selected=sorted(ranked[:max(1,min(3,len(lines)//3))])
+        return ' '.join(lines[i] for i in selected)
+    if command=='/draft':
+        bits=arg.split()
+        if len(bits)!=3 or bits[0]!='reminder' or not re.fullmatch(r'[\w./#-]{1,48}',bits[1]) or not re.fullmatch(r'[0-9]{1,12}(?:\.[0-9]{1,2})?',normalize(bits[2])) or Decimal(normalize(bits[2]))<=0:
+            return 'Use /draft reminder reference positive-amount'
+        _,ref,amount=bits
+        return {'en':f'Please review {ref} for PKR {amount} and confirm the payment status. Thank you.',
+                'ur':f'براہ کرم {ref} کی رقم {amount} روپے اور ادائیگی کی صورت حال کی تصدیق کریں۔ شکریہ۔',
+                'roman':f'Meherbani kar ke {ref} ki raqam PKR {amount} aur payment ki surat-e-haal confirm karein. Shukriya.'}[lang]
+
+
 def pick(prompt,mode,available):
     detailed = len(prompt)>240 or re.search(
         r'analys|analyz|compare|explain|detailed|reason|financial|forecast|summari[sz]e|samjha|tafseel|tulna|تجزیہ|موازنہ|سمجھا|تفصیل',normalize(prompt))
@@ -189,12 +344,14 @@ def help_text():
     print('/mode auto|4b|9b    /lang auto|en|ur|roman    /guide topic    /clear    /quit')
     for op,fields in FIELDS.items():
         print('/calc '+op+' '+fields)
+    print('/brief text    /draft reminder INV-42 850    /phrases    /translate ur Payment pending | INV-42')
     print('Keep company records in HisabDost. FRIDAY cannot post or control this device.')
 
 def main():
     help_text()
     history=[]
     mode=lang='auto'
+    pending=None
     while True:
         try:
             q=input('\nYou > ').strip()
@@ -207,6 +364,7 @@ def main():
             continue
         cmd,_,arg=q.partition(' ')
         cmd=cmd.lower()
+        previous,pending=pending,None
         if cmd in ('/quit','/exit'):
             return
         if cmd=='/clear':
@@ -222,6 +380,13 @@ def main():
             print('Language',arg)
             continue
         script=language(arg if cmd=='/guide' else q) if lang=='auto' else lang
+        if cmd=='/phrases':
+            for phrase in STATUS_TEXT:
+                print('  ·  '.join(phrase))
+            continue
+        if cmd in ('/translate','/brief','/draft'):
+            print(writing(cmd,arg,script))
+            continue
         if cmd=='/guide':
             rows=retrieve(arg) if arg else CARDS
             if not arg:
@@ -242,6 +407,14 @@ def main():
             help_text()
             continue
         try:
+            if previous and words(q).strip() in ('cash','bank','naqad','نقد','بینک','کیش'):
+                script=previous[1]
+            answer,side=resolve(q,script,previous[0] if previous else None)
+            if answer:
+                print(answer)
+                if side:
+                    pending=(side,script)
+                continue
             chat(q,history,mode,script)
         except (OSError,RuntimeError,ValueError,KeyError,http.client.HTTPException):
             print('Start Ollama locally and check the model. The offline guide and calculators remain available.')
