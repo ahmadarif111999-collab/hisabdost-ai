@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { localGuide } from "@/lib/local-guide";
 import { api, getBusinessId } from "@/lib/api";
 
 type Mode = "builtin" | "cloudflare" | "ollama";
@@ -111,9 +112,9 @@ export function Provider({
             </p>
           )}
           <p className="mt-2">
-            Ollama requires a local qwen3:4b installation on each computer.
-            Allow this site only on port 11434 and disable cloud features. No
-            cloud fallback.
+            Install qwen3.5:4b locally. Existing qwen3:4b installations also
+            work. Allow this site only on port 11434 and disable cloud features.
+            No cloud fallback.
           </p>
           {error && (
             <p role="alert">
@@ -148,6 +149,7 @@ export function Explain({
   subject: string;
 }) {
   const [text, show] = useState(""),
+    [localModel, setLocalModel] = useState(""),
     [pending, busy] = useState(false),
     [failed, fail] = useState(false);
   const ctrl = useRef<AbortController | null>(null);
@@ -159,10 +161,11 @@ export function Explain({
     const c = (ctrl.current = new AbortController());
     busy(true);
     show("");
+    setLocalModel("");
     fail(false);
     const timer = setTimeout(
       () => c.abort(),
-      mode === "ollama" ? 46000 : 19000,
+      mode === "ollama" ? 90000 : 19000,
     );
     try {
       const r = await api<Reply>(path(id) + "guide", {
@@ -179,29 +182,9 @@ export function Explain({
         throw Error();
       let tip = r.tip;
       if (mode === "ollama" && r.messages) {
-        // No ERP headers, credentials, variable hosts, external redirects, or chat history.
-        const result = await fetch("http://127.0.0.1:11434/api/chat", {
-          method: "POST",
-          redirect: "error",
-          cache: "no-store",
-          referrerPolicy: "no-referrer",
-          credentials: "omit",
-          signal: c.signal,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: "qwen3:4b",
-            messages: r.messages,
-            stream: false,
-            think: false,
-            options: { temperature: 0.2, num_predict: 300 },
-          }),
-        });
-        if (!result.ok) throw Error();
-        const body = await result.json();
-        tip =
-          body.done === true && body.done_reason !== "length"
-            ? body.message?.content
-            : undefined;
+        const result = await localGuide(r.messages, c.signal);
+        tip = result.tip;
+        if (!c.signal.aborted) setLocalModel(result.model);
       }
       if (!valid(tip, language)) throw Error();
       if (!c.signal.aborted && getBusinessId() === id) show(tip.trim());
@@ -246,7 +229,8 @@ export function Explain({
             <p dir="auto" className="mb-2 break-words text-base leading-7">
               {text}
             </p>
-            AI guidance · Verify against your books before acting.
+            {localModel ? "Local · " + localModel : "AI guidance"} · Verify
+            against your books before acting.
           </>
         ) : (
           "General guidance only. The model cannot view your books or post entries."

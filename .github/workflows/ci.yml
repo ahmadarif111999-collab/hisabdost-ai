@@ -101,6 +101,9 @@ jobs:
       - name: Verify offline receipt recognition and review totals
         run: node apps/api/tests/embedded-ocr.cjs
 
+      - name: Verify local device guidance
+        run: pnpm --filter @pakbooks/api exec tsx ../web/tests/local-guide.ts
+
       - name: Build frontend
         run: pnpm --filter @pakbooks/web build
 
